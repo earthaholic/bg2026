@@ -68,6 +68,7 @@ from activity import router as activity_router, activity_middleware, init_activi
 from csv_class_links import router as csv_class_links_router
 from studylog_completion import router as studylog_completion_router
 from tuition_collection import router as tuition_collection_router, init_tuition_collection_tables
+from quiz import router as quiz_router, public_router as quiz_public_router, init_quiz_tables
 from consultation_payroll import router as consultation_router, payroll_consultation_rows, freeze_payroll_consultations
 from jose import jwt
 from mcp_read_api import router as mcp_read_router
@@ -89,6 +90,8 @@ app.include_router(activity_router)
 app.include_router(csv_class_links_router)
 app.include_router(studylog_completion_router)
 app.include_router(tuition_collection_router)
+app.include_router(quiz_router)
+app.include_router(quiz_public_router)
 
 # Mount static & template files
 base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -111,6 +114,7 @@ def on_startup():
     init_activity_tables()
     init_tuition_collection_tables()
     init_tuition_refund_tables()
+    init_quiz_tables()
     advance_student_grades()
 
 # Pydantic Schemas
@@ -661,6 +665,12 @@ def index_page(request: Request):
 def teacher_manual_page(request: Request):
     # 개인정보를 포함하지 않는 일반 선생님 안내 문서이다.
     return templates.TemplateResponse(request=request, name="teacher_manual.html")
+
+
+@app.get("/q/{token}", response_class=HTMLResponse)
+def quiz_solve_page(request: Request, token: str):
+    # 학생이 QR로 여는 문제 풀이 화면. 로그인 없이 열린다.
+    return templates.TemplateResponse(request=request, name="quiz_solve.html", context={"token": token})
 
 
 # --- Authentication APIs ---

@@ -38,6 +38,7 @@ VIEWS = {
     "monthly-report", "teacher-payroll", "payroll-summary", "tuition-payment", "tuition-payment-search",
     "tuition-fee-settings", "book-material-request", "book-material-review", "book-material-rates",
     "utilities", "audit-log", "activity-log", "data-view", "sql-console", "user-manage",
+    "quiz-list", "quiz-editor", "quiz-deploy", "quiz-live", "quiz-results",
 }
 FILTER_KEYS = {"q", "page", "limit", "sex", "grade", "date_from", "date_to", "month",
                "student_id", "book_id", "class_id", "teacher_username", "username", "status",

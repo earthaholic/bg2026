@@ -980,8 +980,13 @@ document.addEventListener('DOMContentLoaded', () => {
             initCompletionView();
         } else if (targetView === 'utilities') {
             initUtilitiesView();
+        } else if (targetView === 'quiz-list' || targetView === 'quiz-editor' || targetView === 'quiz-deploy'
+            || targetView === 'quiz-live' || targetView === 'quiz-results') {
+            globalThis.QuizAdmin?.open(targetView);
         }
     }
+    // 문제지 화면에서 목록·편집·배포로 이동할 때 사용한다.
+    globalThis.switchView = switchView;
 
     function switchDataSubtab(subtab) {
         subTabBtnGrid.classList.toggle('active', subtab === 'grid');
