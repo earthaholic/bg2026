@@ -223,10 +223,6 @@
                         <i class="fa-solid fa-users-viewfinder nav-icon"></i>
                         <span>학습 이력 일괄 등록</span>
                     </div>
-                        <div class="menu-nav-item" data-view="studylog-reg">
-                        <i class="fa-solid fa-square-plus nav-icon"></i>
-                        <span>새 학습 기록 등록</span>
-                    </div>
                         <div class="menu-nav-item active" data-view="studylog-search">
                         <i class="fa-solid fa-book-bookmark nav-icon"></i>
                         <span>학습 기록 검색 & 상세 조회</span>
@@ -265,6 +261,10 @@
                     <div class="menu-workspace menu-workspace-operations staff-only hidden" role="group" aria-labelledby="menu-heading-operations">
                         <div id="menu-heading-operations" class="menu-workspace-heading">운영 관리</div>
                         <div class="menu-section-label">등록·승인</div>
+                        <div class="menu-nav-item staff-only hidden" data-view="studylog-reg">
+                        <i class="fa-solid fa-square-plus nav-icon"></i>
+                        <span>새 학습 기록 등록</span>
+                    </div>
                         <div class="menu-nav-item staff-only hidden" data-view="class-reg">
                         <i class="fa-solid fa-calendar-plus nav-icon"></i>
                         <span>새 수업 등록</span>
@@ -3175,7 +3175,7 @@
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>
     <script src="/static/js/mcp_connection.js?v=20261026-mcp-dedicated-token"></script>
-    <script src="/static/js/app.js?v=20261201-payroll-lesson-type"></script>
+    <script src="/static/js/app.js?v=20261201-staff-studylog-reg"></script>
     <script src="/static/js/dialog_escape.js?v=20261018-escape-close"></script>
     <script src="/static/js/mobile.js?v=20261102-mobile11"></script>
 </body>

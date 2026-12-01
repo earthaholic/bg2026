@@ -2168,7 +2168,7 @@ def _find_duplicate_studylog(conn, student_id, book_id, studied_day, teacher_use
 @app.post("/api/user/studylogs")
 def user_register_studylog(
     payload: UserStudyLogRegisterRequest,
-    current_user: Dict[str, Any] = Depends(get_current_user)
+    current_user: Dict[str, Any] = Depends(get_current_staff)
 ):
     target_student_ids = []
     if payload.StudentIds:
@@ -2200,8 +2200,6 @@ def user_register_studylog(
     class_row = None
     actual_teacher = ""
     payroll_category_id = None
-    if current_user.get("role") == "teacher" and not payload.ClassId:
-        raise HTTPException(status_code=400, detail="일반 선생님은 본인 담당 수업을 선택해야 합니다.")
     if payload.ClassId:
         class_row = _get_accessible_class(payload.ClassId, current_user)
         allowed_student_ids = {
@@ -2213,7 +2211,7 @@ def user_register_studylog(
         invalid_students = [sid for sid in target_student_ids if sid not in allowed_student_ids]
         if invalid_students:
             raise HTTPException(status_code=400, detail="선택한 수업에 배정되지 않은 학생이 포함되어 있습니다.")
-        actual_teacher = class_row["TeacherUsername"] if current_user.get("role") == "teacher" else ((payload.ActualTeacherUsername or "").strip() or class_row["TeacherUsername"])
+        actual_teacher = (payload.ActualTeacherUsername or "").strip() or class_row["TeacherUsername"]
         teacher = get_user_by_username(actual_teacher)
         if not teacher or teacher.get("role") not in ("teacher", "manager", "subadmin"):
             raise HTTPException(status_code=400, detail="실제 진행 선생님 계정을 확인해 주세요.")

@@ -54,11 +54,12 @@ class TeacherManualTests(unittest.TestCase):
     def test_teacher_safety_guidance(self):
         for text in ["선택한 기록 삭제", "결석과 휴강은 다릅니다", "실제 진행 선생님",
                      "변경사항 저장", "특이사항 저장", "문자를 자동 발송하지 않습니다",
-                     "본인 정산을 조회할 수 있습니다", "즉시 포함됩니다", "마감된 월"]:
+                     "본인 정산을 조회할 수 있습니다", "즉시 포함됩니다", "마감된 월",
+                     "개별 기록 등록 화면은 관리 선생님 이상만 사용합니다"]:
             self.assertIn(text, self.html)
 
     def test_latest_version_guidance(self):
-        for text in ["버전 2.3", "2026년 11월 2일", "Esc 키", "기존 행의 상대 순서",
+        for text in ["버전 2.4", "2026년 12월 1일", "Esc 키", "기존 행의 상대 순서",
                      "현재 본인 담당 수업에 배정된 학생", "상담 기록 추가", "본인으로 고정",
                      "저장한 상담의 수정·삭제는 관리 선생님에게 요청", "단가 미설정",
                      "오늘(한국 시간)까지만", "오늘 이후 날짜는 선택할 수 없습니다"]:
@@ -87,8 +88,9 @@ class TeacherManualTests(unittest.TestCase):
         self.assertIn('href="/manual" target="_blank" rel="noopener"', index)
 
     def test_screenshots_have_files_alt_text_and_dimensions(self):
-        self.assertEqual(len(self.parsed.images), 34)
-        self.assertEqual(len({image['src'] for image in self.parsed.images}), 33)
+        # 개별 기록 등록이 관리 선생님 전용이 되면서 해당 장의 사진 4장을 빼고 30장(중복 없는 29장)이 남았다.
+        self.assertEqual(len(self.parsed.images), 30)
+        self.assertEqual(len({image['src'] for image in self.parsed.images}), 29)
         for image in self.parsed.images:
             self.assertTrue((ROOT / image['src'].lstrip('/')).is_file(), image['src'])
             self.assertTrue(image.get('alt'))

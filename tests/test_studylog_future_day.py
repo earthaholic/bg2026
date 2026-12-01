@@ -110,7 +110,9 @@ class StudyLogFutureDayTests(unittest.TestCase):
         self.assertEqual(self.sql('SELECT StudiedDay FROM StudyLogs')[0][0], self.today)
 
     def test_teacher_update_to_future_day_blocked(self):
-        response = self.individual(self.today, headers=self.teacher_headers, ClassId=1)
+        # 개별 등록은 관리 선생님 이상만 하므로 기록은 staff가 만들고, 수정 차단만 일반 선생님으로 검증한다.
+        self.assertEqual(self.individual(self.today, headers=self.teacher_headers, ClassId=1).status_code, 403)
+        response = self.individual(self.today, ClassId=1)
         self.assertEqual(response.status_code, 200, response.text)
         log_id = self.sql('SELECT rowid FROM StudyLogs')[0][0]
         update = self.client.put(f'/api/user/studylogs/{log_id}', headers=self.teacher_headers,
