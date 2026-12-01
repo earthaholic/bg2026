@@ -10350,6 +10350,21 @@ document.addEventListener('DOMContentLoaded', () => {
         return `<button type="button" class="btn btn-xs btn-outline payroll-record-delete-button" data-log-ids="${ids}" aria-label="${escapeHtml(label)}">기록 삭제</button>`;
     }
 
+    // 정산 차시의 수업 구분(특강·일반)을 바꾸는 버튼. 서버가 계산한 CanChangeLessonType만 신뢰한다.
+    function payrollLessonTypeToggle(studentName, studiedDay, lines) {
+        if (!lines.length || lines.some(line => !line.CanChangeLessonType)) return '';
+        const states = new Set(lines.map(line => Number(line.IsSpecial) === 1 ? 'special' : 'regular'));
+        // 한 차시에 일반·특강이 섞여 있으면 어느 쪽으로 바꿀지 정할 수 없으므로 바꾸지 않는다.
+        if (states.size !== 1) return '';
+        const state = [...states][0];
+        const ids = lines.flatMap(line => line.StudyLogIds || [line.StudyLogId]).map(Number).filter(id => id > 0);
+        if (!ids.length) return '';
+        const label = state === 'special' ? '특강' : '일반';
+        const target = state === 'special' ? '일반' : '특강';
+        const hint = `${studentName} ${studiedDay} 현재 ${label} · 눌러서 ${target}으로 정정`;
+        return `<button type="button" class="payroll-type-toggle is-${state}" data-log-ids="${ids.join(',')}" data-current="${state}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}">${label}</button>`;
+    }
+
     // 체크 칸에 마우스를 올리면 수업 횟수와 함께 학습 이력의 도서명·수업 내용, 보존한 정산 기준을 안내한다.
     function payrollAttendanceTooltip(count, lines, basisText) {
         const unique = values => [...new Set(values)];
@@ -10456,7 +10471,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         : '').filter(Boolean).join(' / ');
                     if (!count) return '<td>-</td>';
                     const tooltip = payrollAttendanceTooltip(count, dateLines, basisText);
-                    return `<td class="is-attended" aria-label="${tooltip}" title="${tooltip}"><span class="payroll-attendance-marks" aria-hidden="true">${'<i class="fa-solid fa-check"></i>'.repeat(count)}</span>${deleteButton}</td>`;
+                    const typeToggle = payrollLessonTypeToggle(student.name, date, dateLines);
+                    return `<td class="is-attended" aria-label="${tooltip}" title="${tooltip}"><span class="payroll-attendance-marks" aria-hidden="true">${'<i class="fa-solid fa-check"></i>'.repeat(count)}</span>${typeToggle}${deleteButton}</td>`;
                 }).join('');
                 return `<tr><td class="payroll-grade">${escapeHtml(student.grade)}</td><td class="payroll-student-name">${escapeHtml(student.name)}</td><td>${payrollLessonTypeBadge(student)}</td>${attendanceCells}<td><b>${student.lines.length}회</b></td><td class="payroll-amount">${amount.toLocaleString()}원</td></tr>`;
             }).join('');
@@ -10545,6 +10561,72 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    let payrollLessonTypeTargets = [];
+    let isPayrollLessonTypeSaving = false;
+
+    // 잘못 입력한 수업 구분(특강·일반)을 바로잡기 전에 학생·날짜·도서·기록 번호와 변경 방향을 확인시킨다.
+    function openPayrollLessonTypeModal(button) {
+        const dialog = document.getElementById('modal-payroll-lesson-type');
+        if (!dialog) return;
+        const records = button.dataset.logIds.split(',').map(id => payrollRecordRows.get(Number(id))).filter(Boolean);
+        if (!records.length) {
+            createActionFeedback(button).show('변경할 학습 기록을 다시 조회해 주세요.', 'warning');
+            return;
+        }
+        const isSpecial = button.dataset.current !== 'special';
+        payrollLessonTypeTargets = { records, isSpecial };
+        isPayrollLessonTypeSaving = false;
+        const first = records[0];
+        document.getElementById('payroll-lesson-type-summary').textContent =
+            `${first.StudentName || '학생 미상'} · ${first.StudiedDay || '일자 미상'} · ${first.ClassName || '수업 정보 미연결'}`;
+        document.getElementById('payroll-lesson-type-target').textContent = isSpecial ? '특강' : '일반';
+        document.getElementById('payroll-lesson-type-note').textContent = isSpecial
+            ? '특강 학생수당 단가로 다시 계산됩니다. 마감 전 정산 금액만 바뀌고 학습 내용·도서·날짜는 그대로입니다.'
+            : '해당 수업 종류의 일반 수업 단가로 다시 계산됩니다. 마감 전 정산 금액만 바뀌고 학습 내용·도서·날짜는 그대로입니다.';
+        document.getElementById('payroll-lesson-type-list').innerHTML = records.map(record =>
+            `<div class="studylog-bulk-delete-item"><strong>#${Number(record.StudyLogId)}</strong><span>${escapeHtml(record.BookTitle || '도서 미상')}</span><span>${escapeHtml(userName(record.TeacherUsername))}</span><time>${escapeHtml(record.StudiedDay || '')}</time></div>`).join('');
+        const error = document.getElementById('payroll-lesson-type-error');
+        error.textContent = '';
+        error.classList.add('hidden');
+        document.getElementById('btn-submit-payroll-lesson-type').disabled = false;
+        dialog.classList.remove('hidden');
+        document.getElementById('btn-cancel-payroll-lesson-type').focus();
+    }
+
+    function closePayrollLessonTypeModal() {
+        if (isPayrollLessonTypeSaving) return;
+        document.getElementById('modal-payroll-lesson-type').classList.add('hidden');
+        payrollLessonTypeTargets = [];
+    }
+
+    async function submitPayrollLessonType() {
+        if (isPayrollLessonTypeSaving || !payrollLessonTypeTargets.records) return;
+        const { records, isSpecial } = payrollLessonTypeTargets;
+        const submit = document.getElementById('btn-submit-payroll-lesson-type');
+        const error = document.getElementById('payroll-lesson-type-error');
+        submit.disabled = true;
+        isPayrollLessonTypeSaving = true;
+        try {
+            const result = await apiFetch('/api/user/payroll/lesson-type', { method: 'POST', body: JSON.stringify({
+                PayrollMonth: document.getElementById('payroll-month').value,
+                TeacherUsername: records[0].TeacherUsername || '',
+                LogIds: records.map(record => Number(record.StudyLogId)),
+                IsSpecial: isSpecial,
+                Confirmation: '수업 구분 변경'
+            }) });
+            document.getElementById('modal-payroll-lesson-type').classList.add('hidden');
+            payrollLessonTypeTargets = [];
+            createActionFeedback().show(result.message || '수업 구분을 바꿨습니다.', 'success');
+            await loadTeacherPayroll();
+        } catch (err) {
+            error.textContent = `수업 구분을 바꾸지 못했습니다. ${err.message}`;
+            error.classList.remove('hidden');
+            submit.disabled = false;
+        } finally {
+            isPayrollLessonTypeSaving = false;
+        }
+    }
+
     function formatPayrollGrade(grade) {
         const value = String(grade || '').replace(/\s+/g, '');
         const elementary = value.match(/^초(?:등)?(?:학교)?([1-6])(?:학년)?$/) || value.match(/^([1-6])(?:학년)?$/);
@@ -10611,6 +10693,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const feedback = createActionFeedback(); resetPayrollClaimForm(); loadTeacherPayroll().catch(e => feedback.show(e.message, 'error')); });
     document.getElementById('payroll-transfer-teacher')?.addEventListener('change', updatePayrollTransferSelection);
     document.getElementById('view-teacher-payroll')?.addEventListener('click', async event => {
+        const typeButton = event.target.closest('.payroll-type-toggle');
+        if (typeButton && !typeButton.disabled) {
+            openPayrollLessonTypeModal(typeButton);
+            return;
+        }
         const deleteButton = event.target.closest('.payroll-record-delete-button');
         if (deleteButton && !deleteButton.disabled) {
             const records = deleteButton.dataset.logIds.split(',').map(id => payrollRecordRows.get(Number(id))).filter(Boolean);
@@ -10645,6 +10732,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-cancel-payroll-record-delete')?.addEventListener('click', closePayrollRecordDeleteModal);
     document.getElementById('btn-close-payroll-record-delete')?.addEventListener('click', closePayrollRecordDeleteModal);
     document.getElementById('btn-submit-payroll-record-delete')?.addEventListener('click', submitPayrollRecordDelete);
+    document.getElementById('btn-cancel-payroll-lesson-type')?.addEventListener('click', closePayrollLessonTypeModal);
+    document.getElementById('btn-close-payroll-lesson-type')?.addEventListener('click', closePayrollLessonTypeModal);
+    document.getElementById('btn-submit-payroll-lesson-type')?.addEventListener('click', submitPayrollLessonType);
     document.getElementById('view-teacher-payroll')?.addEventListener('change', event => {
         const checkbox = event.target.closest('.payroll-session-transfer-checkbox');
         if (!checkbox) return;

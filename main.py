@@ -59,7 +59,9 @@ from database import (
     get_audit_username_options
 )
 from auth import create_access_token, get_current_user, get_current_admin, get_current_staff
-from studylog_permissions import mutation_permission, payroll_record_delete_permission, validate_teacher_update
+from studylog_permissions import (effective_teacher, mutation_permission,
+                                  payroll_lesson_type_permission,
+                                  payroll_record_delete_permission, validate_teacher_update)
 from studylog_dates import ensure_not_future_studied_day, future_studied_day_message, is_future_studied_day, kst_today
 from similarity import normalize_key, classify_match
 from teacher_assignment import parse_assignment_file, assignment_context, assignment_candidates, match_assignment, fingerprint
@@ -346,6 +348,14 @@ class PayrollRecordDeleteRequest(BaseModel):
     PayrollMonth: str
     TeacherUsername: str = ""
     LogIds: List[StrictInt]
+    Confirmation: str = ""
+
+
+class PayrollLessonTypeRequest(BaseModel):
+    PayrollMonth: str
+    TeacherUsername: str = ""
+    LogIds: List[StrictInt]
+    IsSpecial: bool
     Confirmation: str = ""
 
 
@@ -3941,13 +3951,17 @@ def _attach_payroll_record_info(conn, rows, excluded_rows, all_rows, current_use
                                      WHERE sl.rowid IN ({placeholders})''', log_ids).fetchall():
             book_titles[int(item["StudyLogId"])] = item["BookTitle"]
     permissions = {}
+    type_permissions = {}
     for row in all_rows:
         row_id = int(row["StudyLogId"])
         if row.get("IsPayrollClosed"):
             permissions[row_id] = (False, "정산이 마감되어 학습 기록을 삭제할 수 없습니다.")
+            type_permissions[row_id] = (False, "정산이 마감되어 수업 구분을 바꿀 수 없습니다.")
             continue
         blocked = payroll_record_delete_permission(conn, row, row_id, current_user)
         permissions[row_id] = (False, blocked[1]) if blocked else (True, "")
+        type_blocked = payroll_lesson_type_permission(conn, row, row_id, current_user)
+        type_permissions[row_id] = (False, type_blocked[1]) if type_blocked else (True, "")
     for line in list(rows) + list(excluded_rows):
         ids = [int(item) for item in (line.get("StudyLogIds") or [line.get("StudyLogId")])]
         line["RecordBooks"] = [{"StudyLogId": item, "BookTitle": book_titles.get(item, "도서 정보 없음")}
@@ -3955,6 +3969,9 @@ def _attach_payroll_record_info(conn, rows, excluded_rows, all_rows, current_use
         results = [permissions.get(item, (False, "학습 기록을 찾을 수 없습니다.")) for item in ids]
         line["CanDelete"] = all(allowed for allowed, _ in results)
         line["DeleteBlockedReason"] = next((reason for allowed, reason in results if not allowed), "")
+        type_results = [type_permissions.get(item, (False, "학습 기록을 찾을 수 없습니다.")) for item in ids]
+        line["CanChangeLessonType"] = all(allowed for allowed, _ in type_results)
+        line["LessonTypeBlockedReason"] = next((reason for allowed, reason in type_results if not allowed), "")
 
 
 @app.get("/api/user/payroll")
@@ -4322,6 +4339,74 @@ def payroll_delete_records(
         conn.rollback()
         logging.exception("정산 화면 학습 기록 삭제 실패")
         raise HTTPException(status_code=500, detail="학습 기록 삭제 처리 중 오류가 발생하여 전체 삭제를 취소했습니다.")
+    finally:
+        conn.close()
+
+
+@app.post("/api/user/payroll/lesson-type")
+def payroll_change_lesson_type(
+    payload: PayrollLessonTypeRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    """정산 화면에서 잘못 기록한 수업 구분(특강·일반)을 한 트랜잭션으로 정정한다."""
+    if payload.Confirmation != "수업 구분 변경":
+        raise HTTPException(status_code=400, detail="수업 구분 변경 확인 절차를 다시 진행해 주세요.")
+    if not re.match(r'^\d{4}-\d{2}$', payload.PayrollMonth or ''):
+        raise HTTPException(status_code=400, detail="정산월은 YYYY-MM 형식이어야 합니다.")
+    log_ids = payload.LogIds
+    if not 1 <= len(log_ids) <= 50 or any(log_id <= 0 for log_id in log_ids):
+        raise HTTPException(status_code=400, detail="변경할 학습 기록을 1개 이상 50개 이하로 선택해 주세요.")
+    if len(set(log_ids)) != len(log_ids):
+        raise HTTPException(status_code=400, detail="변경 대상에 중복된 학습 기록이 있습니다. 정산을 다시 조회해 주세요.")
+    teacher = (payload.TeacherUsername or '').strip()
+    if not teacher:
+        raise HTTPException(status_code=400, detail="변경할 기록의 진행 선생님을 확인해 주세요.")
+    if current_user["role"] == "teacher" and teacher != current_user["username"]:
+        raise HTTPException(status_code=403, detail="본인이 진행한 학습 기록만 수업 구분을 바꿀 수 있습니다.")
+    target = 1 if payload.IsSpecial else 0
+
+    conn = get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        snapshots = []
+        for row_id in log_ids:
+            row = conn.execute('SELECT rowid AS _row_id, * FROM "StudyLogs" WHERE rowid=?', (row_id,)).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail=f"학습 기록 #{row_id}을 찾을 수 없어 변경을 취소했습니다. 정산을 다시 조회해 주세요.")
+            log = dict(row)
+            log.pop("_row_id", None)
+            if str(log.get("StudiedDay") or "")[:7] != payload.PayrollMonth:
+                raise HTTPException(status_code=409, detail=f"학습 기록 #{row_id}은(는) {payload.PayrollMonth} 정산 대상이 아니어서 변경을 취소했습니다. 정산을 다시 조회해 주세요.")
+            if effective_teacher(conn, log) != teacher:
+                raise HTTPException(status_code=409, detail=f"학습 기록 #{row_id}의 진행 선생님이 달라 변경을 취소했습니다. 정산을 다시 조회해 주세요.")
+            blocked = payroll_lesson_type_permission(conn, log, row_id, current_user)
+            if blocked:
+                raise HTTPException(status_code=blocked[0], detail=f"학습 기록 #{row_id}: {blocked[1]} 변경을 취소했습니다.")
+            snapshots.append((row_id, log))
+
+        # 이미 같은 구분인 기록은 건드리지 않는다.
+        changed = [(row_id, log) for row_id, log in snapshots if int(log.get("IsSpecial") or 0) != target]
+        for row_id, log in changed:
+            conn.execute('UPDATE "StudyLogs" SET "IsSpecial"=?, "UpdatedBy"=?, "UpdatedAt"=? WHERE rowid=?',
+                         (target, current_user["username"], datetime.now().strftime("%Y-%m-%d %H:%M:%S"), row_id))
+            new_log = dict(conn.execute('SELECT * FROM "StudyLogs" WHERE rowid=?', (row_id,)).fetchone())
+            changed_fields = [key for key in new_log if log.get(key) != new_log.get(key)]
+            write_audit_log("StudyLogs", row_id, "UPDATE", log, new_log, changed_fields,
+                            current_user["username"], current_user["role"], connection=conn)
+        conn.commit()
+        label = "특강" if target else "일반"
+        if not changed:
+            return {"status": "success", "changed_rows": 0,
+                    "message": f"이미 모든 기록이 {label}으로 되어 있습니다."}
+        return {"status": "success", "changed_rows": len(changed),
+                "message": f"학습 기록 {len(changed)}건의 수업 구분을 {label}으로 바꾸고 정산 금액을 다시 계산했습니다."}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        logging.exception("정산 수업 구분 변경 실패")
+        raise HTTPException(status_code=500, detail="수업 구분 변경 중 오류가 발생하여 전체 변경을 취소했습니다.")
     finally:
         conn.close()
 

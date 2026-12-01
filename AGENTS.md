@@ -395,3 +395,12 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - `이번 달 보고 작성`은 참고 문서와 관계없이 항상 오늘 기준 이번 달로 새 문서를 시작한다(비어 있는 달이 있어도 건너뛰지 않는다). 그 달 문서가 이미 있으면 덮어쓰지 않고 그 문서를 불러온다.
 - `이번 달 보고 작성`과 참고 새로고침은 학생 선택과 작성 중인 문구를 건드리지 않는다.
 - 검증: `node --test tests/test_monthly_report_reference_ui.js`.
+
+## 정산 화면의 수업 구분 정정
+- 월급 정산 팀 표의 학생별 날짜 칸에 그 차시의 수업 구분 배지 버튼(`특강`/`일반`)을 둔다. 누르면 확인 창에서 학생·날짜·수업·도서·기록 번호와 바뀔 구분을 보여 주고, 저장하면 정산을 다시 조회한다.
+- 버튼은 서버가 내려준 `CanChangeLessonType`일 때만 표시하며, 한 차시에 일반·특강이 섞여 있으면 어느 쪽으로 바꿀지 정할 수 없으므로 표시하지 않는다. 마감·권한 사유는 `LessonTypeBlockedReason`에 담는다.
+- `POST /api/user/payroll/lesson-type`은 `{PayrollMonth, TeacherUsername, LogIds, IsSpecial, Confirmation: "수업 구분 변경"}`을 받는다. 1~50개의 서로 다른 양의 정수 rowid만 허용하고 월·진행 선생님·기록 존재를 전체 재검증한다(하나라도 어긋나면 전부 취소).
+- 변경은 `StudyLogs.IsSpecial`만 바꾼다. `payroll_basis` 트리거가 그 수업일 기준 단가를 다시 계산하므로 학습 내용·도서·날짜·수업 연결은 그대로다. 변경과 개별 UPDATE 감사 로그는 한 트랜잭션이다.
+- `TeacherPayrollLines`에 확정된 기록과 마감된 달은 역할과 관계없이 거부한다. 일반 선생님은 기존 학습 기록 변경 권한(본인 진행·마감 전)만 가지며 다른 선생님 기록은 403이다.
+- 이미 같은 구분이면 아무것도 쓰지 않고 `changed_rows=0`을 반환한다.
+- 검증: `tests/test_payroll_lesson_type_change.py`, `node --test tests/test_payroll_lesson_type_change_ui.js`.

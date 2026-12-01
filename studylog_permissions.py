@@ -9,17 +9,23 @@ from studylog_dates import ensure_not_future_studied_day
 TEACHER_EDIT_FIELDS = {"BookId", "StudiedDay", "LessonContent", "Description", "IsSpecial"}
 
 
+def effective_teacher(conn, log):
+    """실제 진행 선생님을 우선하고, 비어 있으면 연결 수업의 담당 선생님을 사용한다."""
+    teacher = str(log.get("ActualTeacherUsername") or "").strip()
+    if not teacher and log.get("ClassId"):
+        row = conn.execute('SELECT "TeacherUsername" FROM "Classes" WHERE "Id"=?',
+                           (log["ClassId"],)).fetchone()
+        teacher = str(row["TeacherUsername"] or "").strip() if row else ""
+    return teacher
+
+
 def mutation_permission(conn, log, row_id, user, target_day=None):
     """화면과 변경 API가 같은 권한 규칙을 사용한다."""
     if user.get("role") in ("admin", "subadmin", "manager"):
         return None
     if user.get("role") != "teacher":
         return (403, "학습 기록을 변경할 권한이 없습니다.")
-    teacher = str(log.get("ActualTeacherUsername") or "").strip()
-    if not teacher and log.get("ClassId"):
-        row = conn.execute('SELECT "TeacherUsername" FROM "Classes" WHERE "Id"=?',
-                           (log["ClassId"],)).fetchone()
-        teacher = str(row["TeacherUsername"] or "").strip() if row else ""
+    teacher = effective_teacher(conn, log)
     if not teacher or teacher != user["username"]:
         return (403, "본인이 진행한 수업 기록만 수정·삭제할 수 있습니다. 진행 선생님이 미지정된 기록은 관리 선생님에게 문의해 주세요.")
     if conn.execute('SELECT 1 FROM "TeacherPayrollLines" WHERE "StudyLogId"=?', (row_id,)).fetchone():
@@ -41,6 +47,28 @@ def payroll_record_delete_permission(conn, log, row_id, user):
             return (409, "정산이 마감된 학습 기록은 삭제할 수 없습니다.")
         return None
     return mutation_permission(conn, log, row_id, user)
+
+
+def payroll_lesson_type_permission(conn, log, row_id, user):
+    """정산 화면의 수업 구분(특강·일반) 정정 권한.
+
+    금액이 확정된 기록과 마감된 달의 수업 구분은 역할과 관계없이 바꾸지 않는다.
+    일반 선생님은 기존 학습 기록 변경 권한(본인 진행·마감 전)을 그대로 따른다.
+    """
+    role = user.get("role")
+    if role not in ("admin", "subadmin", "manager", "teacher"):
+        return (403, "수업 구분을 변경할 권한이 없습니다.")
+    if role == "teacher":
+        return mutation_permission(conn, log, row_id, user)
+    if conn.execute('SELECT 1 FROM "TeacherPayrollLines" WHERE "StudyLogId"=?', (row_id,)).fetchone():
+        return (409, "정산이 마감된 학습 기록은 수업 구분을 바꿀 수 없습니다.")
+    teacher = effective_teacher(conn, log)
+    month = str(log.get("StudiedDay") or "")[:7]
+    if teacher and month and conn.execute(
+            'SELECT 1 FROM "TeacherPayrollClosures" WHERE "PayrollMonth"=? AND "TeacherUsername"=?',
+            (month, teacher)).fetchone():
+        return (409, "해당 월 정산이 마감되어 수업 구분을 바꿀 수 없습니다.")
+    return None
 
 
 def validate_teacher_update(conn, data):
