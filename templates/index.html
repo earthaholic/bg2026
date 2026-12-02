@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261201-payroll-lesson-type">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261130-quiz1">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261202-quiz2">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2403,28 +2403,39 @@
                             <button type="button" id="btn-quiz-deploy" class="btn btn-sm btn-primary"><i class="fa-solid fa-qrcode"></i> 배포</button>
                         </div>
                     </div>
+                    <div class="quiz-source-bar">
+                        <span class="quiz-source-title"><i class="fa-brands fa-google-drive"></i> 근거 자료</span>
+                        <span id="quiz-source-current" class="quiz-source-current">아직 연결한 자료가 없습니다.</span>
+                        <span class="quiz-form-spacer"></span>
+                        <button type="button" id="btn-quiz-source-open" class="btn btn-sm btn-outline"><i class="fa-solid fa-folder-open"></i> 봄결드라이브에서 찾기</button>
+                    </div>
+                    <div id="quiz-source-panel" class="quiz-source-panel hidden">
+                        <div class="quiz-source-search">
+                            <input type="search" id="quiz-source-query" class="form-control" placeholder="도서명이나 자료 이름으로 찾기">
+                            <button type="button" id="btn-quiz-source-search" class="btn btn-sm btn-primary"><i class="fa-solid fa-magnifying-glass"></i> 찾기</button>
+                        </div>
+                        <div id="quiz-source-list" class="quiz-source-list"></div>
+                        <div id="quiz-source-text" class="quiz-source-text hidden"></div>
+                    </div>
                     <div class="quiz-editor-body">
                         <div class="quiz-tree">
                             <div class="quiz-tree-head"><span id="quiz-tree-count">문항 0개</span></div>
                             <div id="quiz-tree" class="quiz-tree-list"></div>
                             <div class="quiz-tree-foot">
                                 <button type="button" id="btn-quiz-add-question" class="btn btn-sm btn-outline"><i class="fa-solid fa-plus"></i> 문항 추가</button>
+                                <button type="button" id="btn-quiz-import" class="btn btn-sm btn-outline"><i class="fa-solid fa-file-import"></i> 문제 가져오기</button>
                             </div>
                         </div>
                         <div class="quiz-form">
                             <div id="quiz-form-empty" class="quiz-form-empty">왼쪽에서 문항을 고르거나 <b>문항 추가</b>를 누르세요.</div>
                             <div id="quiz-form-fields" class="hidden">
                                 <div class="quiz-field-row">
-                                    <label>섹션</label>
-                                    <select id="quiz-field-section" class="form-control"></select>
                                     <label>유형</label>
                                     <select id="quiz-field-type" class="form-control">
                                         <option value="choice">객관식</option>
                                         <option value="match">짝 연결</option>
                                         <option value="blank">빈칸 채우기</option>
                                         <option value="order">순서 배열</option>
-                                        <option value="short">짧은 답</option>
-                                        <option value="essay">서술형</option>
                                     </select>
                                     <label>배점</label>
                                     <input type="number" id="quiz-field-points" class="form-control quiz-points-input" min="0" max="20" value="1">
@@ -2534,13 +2545,13 @@
                             <div class="quiz-stat-row">
                                 <div class="card quiz-stat"><span>제출</span><b id="quiz-stat-submitted">0 / 0</b></div>
                                 <div class="card quiz-stat"><span>자동 채점 평균</span><b id="quiz-stat-average">0</b></div>
-                                <div class="card quiz-stat"><span>서술형 답안</span><b id="quiz-stat-essay">0</b></div>
+                                <div class="card quiz-stat"><span>평균 풀기 시간</span><b id="quiz-stat-duration">-</b></div>
                                 <div class="card quiz-stat"><span>가장 어려운 문항</span><b id="quiz-stat-hard">-</b></div>
                             </div>
                             <div class="card table-card">
                                 <div class="table-responsive">
                                     <table class="modern-table">
-                                        <thead><tr><th>학생</th><th>제출</th><th>점수</th><th>서술형</th><th>상태</th><th class="quiz-col-action">응답</th></tr></thead>
+                                        <thead><tr><th>학생</th><th>제출</th><th>풀기 시간</th><th>점수</th><th>상태</th><th class="quiz-col-action">응답</th></tr></thead>
                                         <tbody id="quiz-results-body"></tbody>
                                     </table>
                                 </div>
@@ -2550,7 +2561,7 @@
                             <div class="card quiz-side-card">
                                 <div class="quiz-label-line">문항별 정답률</div>
                                 <div id="quiz-question-stats" class="quiz-question-stats"></div>
-                                <p class="quiz-foot-note">서술형은 점수를 매기지 않습니다. 답안만 볼 수 있습니다.</p>
+                                <p class="quiz-foot-note">익명으로 낸 응답도 함께 나옵니다. 풀기 시간은 시작부터 제출까지 걸린 시간입니다.</p>
                             </div>
                         </div>
                     </div>
@@ -3157,6 +3168,27 @@
         </div>
     </div>
 
+    <dialog id="quiz-import-dialog" aria-labelledby="quiz-import-title">
+        <div class="quiz-attempt-head">
+            <div><h3 id="quiz-import-title">문제 가져오기</h3><p class="text-muted">AI가 만든 문항 묶음(JSON)을 그대로 붙여 넣습니다.</p></div>
+            <button type="button" id="quiz-import-close" class="btn btn-outline">닫기</button>
+        </div>
+        <div class="quiz-import-body">
+            <div class="quiz-source-search">
+                <input type="text" id="quiz-import-title-input" class="form-control" placeholder="문제지 이름 (비우면 지금 문제지 이름)">
+                <input type="text" id="quiz-import-book-input" class="form-control" placeholder="도서명">
+            </div>
+            <label class="quiz-label" for="quiz-import-json">문항 JSON</label>
+            <textarea id="quiz-import-json" class="form-control" rows="10" spellcheck="false"
+                placeholder='[{"type":"choice","prompt":"...","options":["가","나","다"],"answer":["0"],"points":1}]'></textarea>
+            <p class="quiz-foot-note">문항 유형은 객관식·짝 연결·빈칸 채우기·순서 배열입니다. 지금 연 문제지에 이어 붙습니다.</p>
+            <div class="quiz-form-error hidden" id="quiz-import-error" role="alert"></div>
+            <div class="quiz-form-actions">
+                <span class="quiz-form-spacer"></span>
+                <button type="button" id="btn-quiz-import-run" class="btn btn-sm btn-primary">가져오기</button>
+            </div>
+        </div>
+    </dialog>
     <dialog id="quiz-attempt-dialog" aria-labelledby="quiz-attempt-title">
         <div class="quiz-attempt-head">
             <div><h3 id="quiz-attempt-title">학생 응답</h3><p id="quiz-attempt-sub" class="text-muted"></p></div>
@@ -3170,7 +3202,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261130-quiz1"></script>
+    <script src="/static/js/quiz_admin.js?v=20261202-quiz2"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

@@ -70,6 +70,7 @@ from activity import router as activity_router, activity_middleware, init_activi
 from csv_class_links import router as csv_class_links_router
 from studylog_completion import router as studylog_completion_router
 from tuition_collection import router as tuition_collection_router, init_tuition_collection_tables
+import gdrive
 from quiz import router as quiz_router, public_router as quiz_public_router, init_quiz_tables
 from consultation_payroll import router as consultation_router, payroll_consultation_rows, freeze_payroll_consultations
 from jose import jwt
@@ -1142,35 +1143,18 @@ def user_search_books(
         "books": [dict(r) for r in rows]
     }
 
-import glob
-from google.oauth2 import service_account
-from googleapiclient.discovery import build
-
 def get_gdrive_files_for_book(title: str) -> List[Dict[str, Any]]:
+    """도서명으로 봄결드라이브 자료를 찾는다. 화면이 쓰는 이름으로 맞춰 돌려준다."""
     if not title or not title.strip():
         return []
-    try:
-        json_files = glob.glob(os.path.join("google", "*.json"))
-        if not json_files:
-            return []
-        
-        sa_file = json_files[0]
-        scopes = ['https://www.googleapis.com/auth/drive.readonly']
-        creds = service_account.Credentials.from_service_account_file(sa_file, scopes=scopes)
-        service = build('drive', 'v3', credentials=creds)
+    files = gdrive.search_files(title, limit=30)
+    return [{
+        'id': item['id'],
+        'name': item['name'],
+        'mimeType': item['mime_type'],
+        'webViewLink': item['url'],
+    } for item in files]
 
-        clean_title = title.strip().replace("'", "\\'")
-        query = f"name contains '{clean_title}' and trashed = false"
-        
-        results = service.files().list(
-            q=query,
-            pageSize=30,
-            fields="files(id, name, mimeType, webViewLink, iconLink)"
-        ).execute()
-        return results.get('files', [])
-    except Exception as e:
-        print(f"[Google Drive Service Error] {e}")
-        return []
 
 @app.get("/api/user/books/similar")
 def user_get_similar_books(

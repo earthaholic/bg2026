@@ -30,7 +30,7 @@ class QuizRouteTests(unittest.TestCase):
                      '/api/user/quizzes/{set_id}/deploy',
                      '/api/user/quiz-deployments/{deployment_id}',
                      '/api/user/quiz-deployments/{deployment_id}/results',
-                     '/api/user/quiz-deployments/{deployment_id}/attempts/{student_id}'):
+                     '/api/user/quiz-deployments/{deployment_id}/attempts/{attempt_id}'):
             self.assertIn(path, paths)
 
     def test_student_routes_are_public(self):
@@ -98,26 +98,6 @@ class QuizGradingTests(unittest.TestCase):
         score, _ = quiz.grade_answers(items, {'1': ['나', '가', '다']})
         self.assertEqual(score, 0)
 
-    def test_short_accepts_alternatives(self):
-        items = [question(1, 'short', answer=['가로등', 'street lamp'])]
-        score, _ = quiz.grade_answers(items, {'1': ' 가로등 '})
-        self.assertEqual(score, 1)
-        score, _ = quiz.grade_answers(items, {'1': 'street-lamp'})
-        self.assertEqual(score, 1)
-
-    def test_essay_is_not_scored(self):
-        items = [question(1, 'essay', points=3, prompt='써 보세요')]
-        score, detail = quiz.grade_answers(items, {'1': '아빠가 식당에 가자고 했어요.'})
-        self.assertEqual(score, 0)
-        self.assertIsNone(detail['1']['correct'])
-
-    def test_max_score_excludes_essay(self):
-        items = [
-            question(1, 'choice', points=1, options=['가', '나'], answer=['0']),
-            question(2, 'order', points=2, options=['가', '나']),
-            question(3, 'essay', points=3),
-        ]
-        self.assertEqual(quiz.max_score_of(items), 3)
 
 
 if __name__ == '__main__':

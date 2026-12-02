@@ -67,10 +67,6 @@
                     && value.slice(0, blankTotal).every(function (item) { return !!item; });
             case 'order':
                 return Array.isArray(value) && value.length === (question.choices || []).length;
-            case 'short':
-                return typeof value === 'string' && value.trim().length > 0;
-            case 'essay':
-                return true;
             default:
                 return false;
         }
@@ -204,8 +200,7 @@
         root.appendChild(top);
 
         var main = make('div', 'quiz-main');
-        var sectionName = (quiz.sections || [])[question.section_index] || '';
-        main.appendChild(make('div', 'quiz-kicker', sectionName + ' · ' + question.type_label));
+        main.appendChild(make('div', 'quiz-kicker', question.type_label));
         var promptText = question.type === 'blank'
             ? String(question.prompt || '').replace(/___/g, ' 빈칸 ')
             : question.prompt;
@@ -216,8 +211,6 @@
         else if (question.type === 'match') main.appendChild(renderMatch(question));
         else if (question.type === 'blank') main.appendChild(renderBlank(question));
         else if (question.type === 'order') main.appendChild(renderOrder(question));
-        else if (question.type === 'short') main.appendChild(renderShort(question));
-        else if (question.type === 'essay') main.appendChild(renderEssay(question));
         root.appendChild(main);
 
         var foot = make('div', 'quiz-foot');
@@ -260,8 +253,6 @@
             case 'match': return '왼쪽에서 하나, 오른쪽에서 하나씩 눌러요';
             case 'blank': return '낱말을 누른 다음 빈칸을 누르면 들어가요';
             case 'order': return '항목을 눌러 순서대로 놓아 보세요';
-            case 'short': return '낱말만 적어 주세요';
-            case 'essay': return '문장이 짧아도 괜찮아요';
             default: return '';
         }
     }
@@ -433,41 +424,6 @@
             pool.appendChild(button);
         });
         wrap.appendChild(pool);
-        return wrap;
-    }
-
-    function renderShort(question) {
-        var wrap = make('div');
-        var input = make('input', 'q-input');
-        input.type = 'text';
-        input.placeholder = '낱말을 적어 주세요';
-        input.value = answerOf(question) || '';
-        input.autocomplete = 'off';
-        input.addEventListener('input', function () {
-            setAnswer(question, input.value);
-            var button = root.querySelector('.quiz-foot .quiz-btn:not(.prev)');
-            if (button) button.disabled = !isAnswered(question);
-        });
-        wrap.appendChild(input);
-        wrap.appendChild(make('div', 'q-meta', '띄어쓰기는 채점에 영향이 없어요'));
-        return wrap;
-    }
-
-    function renderEssay(question) {
-        var wrap = make('div');
-        var textarea = make('textarea', 'q-textarea');
-        textarea.placeholder = '생각한 대로 써 보세요';
-        textarea.value = answerOf(question) || '';
-        textarea.addEventListener('input', function () {
-            setAnswer(question, textarea.value);
-            counter.textContent = textarea.value.length + '자';
-        });
-        wrap.appendChild(textarea);
-        var counter = make('span', null, (textarea.value.length) + '자');
-        var meta = make('div', 'q-meta');
-        meta.appendChild(make('span', null, '정답은 수업 시간에 함께 확인해요'));
-        meta.appendChild(counter);
-        wrap.appendChild(meta);
         return wrap;
     }
 

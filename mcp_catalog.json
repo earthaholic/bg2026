@@ -473,6 +473,221 @@
     "encoding": "none"
   },
   {
+    "name": "read_list_quizzes",
+    "method": "GET",
+    "path": "/api/user/quizzes",
+    "description": "조회 전용: /api/user/quizzes. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "default": "",
+          "title": "Q"
+        },
+        "level": {
+          "type": "string",
+          "default": "",
+          "title": "Level"
+        }
+      },
+      "additionalProperties": false
+    },
+    "locations": {
+      "q": "query",
+      "level": "query"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_get_quiz",
+    "method": "GET",
+    "path": "/api/user/quizzes/{set_id}",
+    "description": "조회 전용: /api/user/quizzes/{set_id}. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "set_id": {
+          "type": "integer",
+          "title": "Set Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "set_id"
+      ]
+    },
+    "locations": {
+      "set_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_list_classes_for_deploy",
+    "method": "GET",
+    "path": "/api/user/quizzes/{set_id}/classes",
+    "description": "조회 전용: /api/user/quizzes/{set_id}/classes. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "set_id": {
+          "type": "integer",
+          "title": "Set Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "set_id"
+      ]
+    },
+    "locations": {
+      "set_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_deployment_status",
+    "method": "GET",
+    "path": "/api/user/quiz-deployments/{deployment_id}",
+    "description": "조회 전용: /api/user/quiz-deployments/{deployment_id}. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deployment_id": {
+          "type": "integer",
+          "title": "Deployment Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "deployment_id"
+      ]
+    },
+    "locations": {
+      "deployment_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_deployment_results",
+    "method": "GET",
+    "path": "/api/user/quiz-deployments/{deployment_id}/results",
+    "description": "조회 전용: /api/user/quiz-deployments/{deployment_id}/results. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deployment_id": {
+          "type": "integer",
+          "title": "Deployment Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "deployment_id"
+      ]
+    },
+    "locations": {
+      "deployment_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_attempt_detail",
+    "method": "GET",
+    "path": "/api/user/quiz-deployments/{deployment_id}/attempts/{attempt_id}",
+    "description": "조회 전용: /api/user/quiz-deployments/{deployment_id}/attempts/{attempt_id}. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deployment_id": {
+          "type": "integer",
+          "title": "Deployment Id"
+        },
+        "attempt_id": {
+          "type": "integer",
+          "title": "Attempt Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "deployment_id",
+        "attempt_id"
+      ]
+    },
+    "locations": {
+      "deployment_id": "path",
+      "attempt_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_search_drive_material",
+    "method": "GET",
+    "path": "/api/user/quizzes/drive/files",
+    "description": "조회 전용: /api/user/quizzes/drive/files. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 봄결드라이브에서 문제지 근거가 될 자료를 찾는다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "default": "",
+          "title": "Q"
+        }
+      },
+      "additionalProperties": false
+    },
+    "locations": {
+      "q": "query"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_read_drive_material",
+    "method": "GET",
+    "path": "/api/user/quizzes/drive/files/{file_id}/text",
+    "description": "조회 전용: /api/user/quizzes/drive/files/{file_id}/text. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 자료 본문을 텍스트로 읽는다. 문제를 낼 때 근거로 확인한다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "title": "File Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file_id"
+      ]
+    },
+    "locations": {
+      "file_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_public_quiz",
+    "method": "GET",
+    "path": "/api/quiz/{token}",
+    "description": "조회 전용: /api/quiz/{token}. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "title": "Token"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "token"
+      ]
+    },
+    "locations": {
+      "token": "path"
+    },
+    "encoding": "none"
+  },
+  {
     "name": "read_get_me",
     "method": "GET",
     "path": "/api/auth/me",
