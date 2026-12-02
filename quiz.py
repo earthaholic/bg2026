@@ -141,6 +141,7 @@ def _retire_question_types(conn):
     if flat:
         conn.execute('UPDATE QuizQuestions SET SectionIndex = 0')
     for set_row in conn.execute('SELECT id FROM QuizSets').fetchall():
+        # 섹션 순서를 살려 정렬한 뒤 번호를 다시 매긴다.
         rows = conn.execute(
             'SELECT id, OrderNo FROM QuizQuestions WHERE SetId = ? ORDER BY SectionIndex, OrderNo, id',
             (set_row['id'],),
@@ -369,6 +370,16 @@ def _require_set(conn, set_id: int):
     if not row:
         raise HTTPException(status_code=404, detail='문제지를 찾을 수 없습니다.')
     return row
+
+
+def _renumber_questions(conn, set_id: int) -> None:
+    """문항 번호를 1번부터 빈틈없이 다시 매긴다."""
+    rows = conn.execute(
+        'SELECT id, OrderNo FROM QuizQuestions WHERE SetId = ? ORDER BY OrderNo, id', (set_id,)
+    ).fetchall()
+    for position, item in enumerate(rows, start=1):
+        if item['OrderNo'] != position:
+            conn.execute('UPDATE QuizQuestions SET OrderNo = ? WHERE id = ?', (position, item['id']))
 
 
 def _question_rows(conn, set_id: int):
@@ -813,6 +824,7 @@ def delete_question(set_id: int, question_id: int,
             raise HTTPException(status_code=404, detail='문항을 찾을 수 없습니다.')
         before = _question_row(row)
         conn.execute('DELETE FROM QuizQuestions WHERE id = ?', (question_id,))
+        _renumber_questions(conn, set_id)
         conn.execute('UPDATE QuizSets SET UpdatedAt = ?, UpdatedBy = ? WHERE id = ?',
                      (_iso(), current_user['username'], set_id))
         write_audit_log('QuizQuestions', question_id, 'DELETE', before, None, None,
@@ -843,6 +855,7 @@ def move_question(set_id: int, question_id: int, payload: MoveRequest,
             ids[index], ids[target] = ids[target], ids[index]
             for position, item_id in enumerate(ids, start=1):
                 conn.execute('UPDATE QuizQuestions SET OrderNo = ? WHERE id = ?', (position, item_id))
+            _renumber_questions(conn, set_id)
             conn.execute('UPDATE QuizSets SET UpdatedAt = ? WHERE id = ?', (_iso(), set_id))
             conn.commit()
         return {'ok': True}

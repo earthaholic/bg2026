@@ -199,6 +199,45 @@ class QuizFlowTests(unittest.TestCase):
             'SELECT SectionIndex FROM QuizQuestions WHERE SetId = ?', (self.set_id,)).fetchall()}
         self.assertEqual(sections, {0})
 
+    def test_deleting_middle_question_renumbers(self):
+        created = quiz.import_quiz(quiz.ImportPayload(title='번호 확인', questions=[
+            {'type': 'choice', 'prompt': '문항%d' % number, 'options': ['가', '나'], 'answer': ['0']}
+            for number in range(1, 6)
+        ]), current_user=STAFF)
+        set_id = created['id']
+        third = created['questions'][2]['id']
+
+        quiz.delete_question(set_id, third, current_user=STAFF)
+
+        rows = self.conn.execute(
+            'SELECT OrderNo, Prompt FROM QuizQuestions WHERE SetId = ? ORDER BY OrderNo', (set_id,)
+        ).fetchall()
+        self.assertEqual([row['OrderNo'] for row in rows], [1, 2, 3, 4])
+        self.assertEqual([row['Prompt'] for row in rows], ['문항1', '문항2', '문항4', '문항5'])
+
+    def test_startup_removes_number_gaps(self):
+        cursor = self.conn.execute(
+            '''INSERT INTO QuizSets (Title, CreatedBy, UpdatedBy, CreatedAt, UpdatedAt)
+               VALUES ('빈틈 확인', 'admin', 'admin', '', '')'''
+        )
+        set_id = cursor.lastrowid
+        for order_no in (1, 5, 9):
+            self.conn.execute(
+                '''INSERT INTO QuizQuestions (SetId, SectionIndex, OrderNo, Type, Prompt,
+                       OptionsJson, AnswerJson, Points)
+                   VALUES (?, 0, ?, 'choice', '문항', '["가","나"]', '["0"]', 1)''',
+                (set_id, order_no),
+            )
+        self.conn.commit()
+
+        quiz.init_quiz_tables(connection=self.conn)
+        self.conn.commit()
+
+        numbers = [row['OrderNo'] for row in self.conn.execute(
+            'SELECT OrderNo FROM QuizQuestions WHERE SetId = ? ORDER BY OrderNo', (set_id,))]
+        self.assertEqual(numbers, [1, 2, 3])
+
+
     def test_blank_question_requires_slots(self):
         with self.assertRaises(HTTPException):
             quiz._validate_question(quiz.QuestionPayload(
