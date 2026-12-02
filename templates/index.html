@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261201-payroll-lesson-type">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261202-quiz2">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261202-quiz4">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2339,6 +2339,9 @@
                                 <p>미리 만들어 둔 문제지를 골라 수업에 씁니다. 같은 문제지를 여러 수업에서 반복해 쓸 수 있습니다.</p>
                             </div>
                             <div class="quiz-page-head-actions">
+                                <button type="button" id="btn-quiz-ai" class="btn btn-outline staff-only hidden">
+                                    <i class="fa-solid fa-wand-magic-sparkles"></i> AI에게 맡기기
+                                </button>
                                 <button type="button" id="btn-quiz-new" class="btn btn-primary staff-only hidden">
                                     <i class="fa-solid fa-plus"></i> 새 문제지
                                 </button>
@@ -3168,6 +3171,28 @@
         </div>
     </div>
 
+    <dialog id="quiz-ai-dialog" aria-labelledby="quiz-ai-title">
+        <div class="quiz-attempt-head">
+            <div><h3 id="quiz-ai-title">AI에게 문제지 맡기기</h3><p class="text-muted">도서와 수업을 적고 요청 문구를 복사해 어사이드에게 붙여 넣으세요.</p></div>
+            <button type="button" id="quiz-ai-close" class="btn btn-outline">닫기</button>
+        </div>
+        <div class="quiz-import-body">
+            <label class="quiz-label" for="quiz-ai-book">도서명</label>
+            <input type="text" id="quiz-ai-book" class="form-control" placeholder="예: 팥죽 할머니와 호랑이">
+            <label class="quiz-label" for="quiz-ai-class">수업 (비워도 됩니다)</label>
+            <input type="text" id="quiz-ai-class" class="form-control" placeholder="예: 초등 저학년 독서반 A">
+            <label class="quiz-label" for="quiz-ai-count">문항 수</label>
+            <input type="number" id="quiz-ai-count" class="form-control quiz-points-input" min="4" max="20" value="8">
+            <label class="quiz-label" for="quiz-ai-request">요청 문구</label>
+            <textarea id="quiz-ai-request" class="form-control" rows="8" readonly></textarea>
+            <p class="quiz-foot-note">규칙 문서: <a href="/quiz-guide" target="_blank" rel="noopener" id="quiz-ai-guide-link">/quiz-guide</a> · 글자만 보기: <a href="/quiz-guide.txt" target="_blank" rel="noopener">/quiz-guide.txt</a></p>
+            <p class="quiz-foot-note">복사한 문구를 어사이드 대화창에 붙여 넣으면 문제지 초안을 만들어 문제지로 넣고, 필요하면 수업 링크까지 만들어 줍니다. 다른 AI를 쓸 때는 규칙 문서 주소를 함께 주세요.</p>
+            <div class="quiz-form-actions">
+                <span class="quiz-form-spacer"></span>
+                <button type="button" id="btn-quiz-ai-copy" class="btn btn-sm btn-primary">요청 문구 복사</button>
+            </div>
+        </div>
+    </dialog>
     <dialog id="quiz-import-dialog" aria-labelledby="quiz-import-title">
         <div class="quiz-attempt-head">
             <div><h3 id="quiz-import-title">문제 초안 넣기</h3><p class="text-muted">AI가 쓴 초안을 그대로 붙여 넣으세요. JSON도 됩니다.</p></div>
@@ -3188,7 +3213,7 @@
 2. [짝 연결] 낱말과 뜻을 이어 보세요
 간식 = 끼니 사이에 먹는 음식
 호랑이 = 줄무늬가 있는 큰 짐승'></textarea>
-            <p class="quiz-foot-note">`1. [객관식] 문제` 아래에 ① 보기와 `정답: ①`을 적으면 됩니다. 짝 연결은 `왼쪽 = 오른쪽`, 빈칸은 `___`와 `보기:`·`정답:`, 순서는 적은 차례를 정답으로 봅니다. 지금 연 문제지에 이어 붙습니다.</p>
+            <p class="quiz-foot-note">규칙은 <a href="/quiz-guide" target="_blank" rel="noopener">문제지 초안 규칙</a>에 있습니다. `1. [객관식] 문제` 아래에 ① 보기와 `정답: ①`을 적으면 됩니다. 짝 연결은 `왼쪽 = 오른쪽`, 빈칸은 `___`와 `보기:`·`정답:`, 순서는 적은 차례를 정답으로 봅니다. 지금 연 문제지에 이어 붙습니다.</p>
             <div class="quiz-form-error hidden" id="quiz-import-error" role="alert"></div>
             <div class="quiz-form-actions">
                 <span class="quiz-form-spacer"></span>
@@ -3209,7 +3234,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261202-quiz3"></script>
+    <script src="/static/js/quiz_admin.js?v=20261202-quiz5"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

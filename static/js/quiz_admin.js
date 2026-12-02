@@ -964,6 +964,50 @@
 
     /* ------------------------------------------------------------ 연결 */
 
+    /* ------------------------------------------------------------ AI에게 맡기기 */
+
+    function buildAiRequest() {
+        var book = (el('quiz-ai-book').value || '').trim();
+        var className = (el('quiz-ai-class').value || '').trim();
+        var count = Number(el('quiz-ai-count').value || 8);
+        var lines = ['꿈꾸는봄결 문제지를 만들어 주세요.', '도서: ' + (book || '(도서명을 적어 주세요)')];
+        if (className) lines.push('수업: ' + className);
+        lines.push('문항: ' + count + '개 (객관식·짝 연결·빈칸 채우기·순서 배열)');
+        lines.push('짧은 답·서술형은 쓰지 말아 주세요.');
+        lines.push('초안 규칙: ' + window.location.origin + '/quiz-guide');
+        if (className) lines.push('만든 뒤에 그 수업에 배포해서 학생 링크까지 주세요.');
+        return lines.join('\n');
+    }
+
+    function refreshAiRequest() {
+        el('quiz-ai-request').value = buildAiRequest();
+    }
+
+    function openAiRequest() {
+        var dialog = el('quiz-ai-dialog');
+        if (!dialog) return;
+        if (!el('quiz-ai-book').value) {
+            el('quiz-ai-book').value = (el('quiz-search-q') || {}).value || '';
+        }
+        refreshAiRequest();
+        if (dialog.showModal) dialog.showModal();
+    }
+
+    function copyAiRequest() {
+        var text = el('quiz-ai-request').value;
+        if (!text) return;
+        var done = function () { notify('요청 문구를 복사했습니다. 어사이드에게 붙여 넣으세요.'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(function () {
+                el('quiz-ai-request').select();
+                notify('요청 문구를 선택했습니다. 직접 복사해 주세요.');
+            });
+        } else {
+            el('quiz-ai-request').select();
+            notify('요청 문구를 선택했습니다. 직접 복사해 주세요.');
+        }
+    }
+
     function bind() {
         var newButton = el('btn-quiz-new');
         if (newButton) newButton.addEventListener('click', createQuiz);
@@ -1024,6 +1068,20 @@
         var importClose = el('quiz-import-close');
         if (importClose) importClose.addEventListener('click', function () {
             var dialog = el('quiz-import-dialog');
+            if (dialog) dialog.close();
+        });
+
+        var aiButton = el('btn-quiz-ai');
+        if (aiButton) aiButton.addEventListener('click', openAiRequest);
+        ['quiz-ai-book', 'quiz-ai-class', 'quiz-ai-count'].forEach(function (id) {
+            var node = el(id);
+            if (node) node.addEventListener('input', refreshAiRequest);
+        });
+        var aiCopy = el('btn-quiz-ai-copy');
+        if (aiCopy) aiCopy.addEventListener('click', copyAiRequest);
+        var aiClose = el('quiz-ai-close');
+        if (aiClose) aiClose.addEventListener('click', function () {
+            var dialog = el('quiz-ai-dialog');
             if (dialog) dialog.close();
         });
 

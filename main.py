@@ -14,7 +14,7 @@ from typing import Optional, Dict, Any, List, Literal
 from fastapi import FastAPI, Depends, HTTPException, Query, Request, status, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse, JSONResponse
 from pydantic import BaseModel, StrictInt, StrictBool, StrictStr
 
 from config import settings
@@ -71,6 +71,7 @@ from csv_class_links import router as csv_class_links_router
 from studylog_completion import router as studylog_completion_router
 from tuition_collection import router as tuition_collection_router, init_tuition_collection_tables
 import gdrive
+import quiz_guide
 from quiz import router as quiz_router, public_router as quiz_public_router, init_quiz_tables
 from consultation_payroll import router as consultation_router, payroll_consultation_rows, freeze_payroll_consultations
 from jose import jwt
@@ -676,6 +677,20 @@ def index_page(request: Request):
 def teacher_manual_page(request: Request):
     # 개인정보를 포함하지 않는 일반 선생님 안내 문서이다.
     return templates.TemplateResponse(request=request, name="teacher_manual.html")
+
+
+@app.get("/quiz-guide", response_class=HTMLResponse)
+def quiz_guide_page(request: Request):
+    # AI가 문제지 초안을 만들 때 읽는 공개 규칙 문서. 로그인 없이 열린다.
+    guide = quiz_guide.guide(str(request.base_url))
+    return templates.TemplateResponse(request=request, name="quiz_guide.html",
+                                      context={"guide_html": guide["html"], "url": guide["url"],
+                                               "text_url": guide["text_url"]})
+
+
+@app.get("/quiz-guide.txt", response_class=PlainTextResponse)
+def quiz_guide_text():
+    return quiz_guide.spec_text()
 
 
 @app.get("/q/{token}", response_class=HTMLResponse)

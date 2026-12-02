@@ -49,6 +49,16 @@ SAMPLE_DRAFT = """
 """
 
 
+EXAMPLES = """예시
+  python quiz_cli.py --sample                                  초안 견본 보기
+  python quiz_cli.py --file 초안.txt --dry-run                  해석만 확인(저장 안 함)
+  python quiz_cli.py --file 초안.txt --book "도서명"             문제지 만들기
+  python quiz_cli.py --file 추가.txt --set 3                    기존 문제지에 이어 붙이기
+  python quiz_cli.py --file 초안.txt --publish 1 --base-url https://주소   만들고 바로 배포
+  python quiz_cli.py --list / --list-classes / --delete 4      목록·수업 확인, 삭제
+"""
+
+
 def _read_text(path: Optional[str]) -> str:
     if not path:
         return ''
@@ -108,7 +118,11 @@ def _publish(conn, set_id: int, class_id: int, minutes: int, base_url: str,
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description='문제지 초안으로 문제지를 만든다.')
+    parser = argparse.ArgumentParser(
+        description='문제지 초안으로 문제지를 만든다.',
+        epilog=EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument('--file', help='초안 파일 경로 ( - 이면 표준 입력)')
     parser.add_argument('--text', help='초안 내용을 직접 적기')
     parser.add_argument('--set', type=int, help='기존 문제지 번호에 이어 붙이기')
@@ -168,7 +182,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         text = args.text or _read_text(args.file)
         if not text.strip():
-            parser.error('초안이 필요합니다. --file 또는 --text 로 넘겨 주세요.')
+            parser.print_help()
+            print('\n초안이 필요합니다. 먼저 `python quiz_cli.py --sample` 로 견본을 확인하세요.')
+            return 2
         try:
             parsed = quiz_draft.parse_any(text)
         except quiz_draft.DraftError as error:

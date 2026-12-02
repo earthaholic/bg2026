@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="꿈꾸는봄결 문제지 초안 규칙. AI가 문제지를 만들 때 따르는 문항 유형과 초안 형식, 예시를 안내합니다.">
+    <title>문제지 초안 규칙 | 꿈꾸는봄결</title>
+    <style>
+        :root {
+            --text: #1f2937;
+            --muted: #6b7280;
+            --line: #e5e7eb;
+            --bg: #ffffff;
+            --soft: #f5f7fb;
+            --brand: #2563eb;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0 1rem 4rem;
+            background: var(--bg);
+            color: var(--text);
+            font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+            line-height: 1.7;
+            font-size: 16px;
+            word-break: keep-all;
+        }
+        .wrap { max-width: 860px; margin: 0 auto; }
+        header {
+            display: flex;
+            align-items: center;
+            gap: .6rem;
+            flex-wrap: wrap;
+            padding: 1.2rem 0 1rem;
+            border-bottom: 1px solid var(--line);
+        }
+        header .brand { font-weight: 800; letter-spacing: -.02em; }
+        header .brand span { color: var(--brand); }
+        header .links { margin-left: auto; display: flex; gap: .8rem; font-size: .85rem; }
+        header a { color: var(--muted); text-decoration: none; }
+        header a:hover { color: var(--brand); }
+        .lead {
+            margin: 1.4rem 0 1.8rem;
+            padding: 1rem 1.1rem;
+            border: 1px solid #dbeafe;
+            border-radius: 14px;
+            background: #eff6ff;
+        }
+        .lead h2 { margin: 0 0 .5rem; font-size: 1.02rem; }
+        .lead p { margin: .3rem 0; font-size: .9rem; color: #1e3a8a; }
+        .lead code { background: #fff; }
+        .lead .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .7rem; }
+        button.copy {
+            border: 1px solid #bfdbfe;
+            background: #fff;
+            color: #1d4ed8;
+            border-radius: 9px;
+            padding: .35rem .7rem;
+            font-size: .82rem;
+            cursor: pointer;
+        }
+        button.copy:hover { background: #dbeafe; }
+        main h1 { font-size: 1.5rem; letter-spacing: -.02em; margin: 0 0 1rem; }
+        main h2 {
+            font-size: 1.05rem;
+            margin: 2rem 0 .6rem;
+            padding-bottom: .35rem;
+            border-bottom: 1px solid var(--line);
+        }
+        main h3 { font-size: .95rem; margin: 1.3rem 0 .4rem; }
+        main p { margin: .5rem 0; font-size: .93rem; }
+        main ul, main ol { margin: .5rem 0 .8rem; padding-left: 1.2rem; font-size: .93rem; }
+        main li { margin: .25rem 0; }
+        main code {
+            background: var(--soft);
+            border-radius: 5px;
+            padding: .1rem .35rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: .85em;
+        }
+        main pre {
+            background: #0f172a;
+            color: #e2e8f0;
+            border-radius: 12px;
+            padding: 1rem;
+            overflow-x: auto;
+            font-size: .82rem;
+            line-height: 1.6;
+        }
+        main pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+        footer {
+            margin-top: 2.4rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--line);
+            font-size: .8rem;
+            color: var(--muted);
+        }
+        @media (max-width: 600px) {
+            body { font-size: 15px; padding: 0 .8rem 3rem; }
+            main h1 { font-size: 1.3rem; }
+            header .links { width: 100%; margin-left: 0; }
+        }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <div class="brand"><span>꿈꾸는봄결</span> 문제지 초안 규칙</div>
+        <div class="links">
+            <a id="guide-text-link" href="{{ text_url }}">텍스트로 보기</a>
+            <a href="/manual" target="_blank" rel="noopener">선생님 매뉴얼</a>
+            <a href="/" target="_blank" rel="noopener">업무 화면</a>
+        </div>
+    </header>
+
+    <div class="lead">
+        <h2>AI에게 이 주소를 주세요</h2>
+        <p>이 문서를 그대로 읽고 문제지 초안을 만들면 됩니다. 초안은 선생님이 <b>문제지 → 문제 초안 넣기</b>에 붙여 넣습니다.</p>
+        <p><code id="guide-url">{{ url }}</code></p>
+        <div class="row">
+            <button type="button" class="copy" data-copy-target="guide-url">주소 복사</button>
+            <button type="button" class="copy" data-copy-target="guide-request">AI에게 보낼 문장 복사</button>
+        </div>
+        <p id="guide-request" hidden>꿈꾸는봄결 문제지 초안을 만들어 주세요. 규칙은 {{ url }} 에 있습니다. 초안 형식과 문항 유형을 그대로 지켜 주세요.</p>
+    </div>
+
+    <main>
+        {{ guide_html|safe }}
+    </main>
+
+    <footer>
+        꿈꾸는봄결 문제지 초안 규칙 · 문의는 관리 선생님께 해 주세요.
+        형식이 바뀌면 이 문서가 함께 바뀝니다.
+    </footer>
+</div>
+<script>
+    (function () {
+        document.querySelectorAll('button.copy').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var target = document.getElementById(button.dataset.copyTarget);
+                var text = target ? target.textContent.trim() : '';
+                if (!text) return;
+                var done = function () {
+                    button.textContent = '복사했습니다';
+                    setTimeout(function () { button.textContent = button.dataset.original; }, 1600);
+                };
+                button.dataset.original = button.dataset.original || button.textContent;
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(done).catch(function () {
+                        window.prompt('아래 내용을 복사해 주세요', text);
+                    });
+                } else {
+                    window.prompt('아래 내용을 복사해 주세요', text);
+                }
+            });
+        });
+    })();
+</script>
+</body>
+</html>

@@ -4,6 +4,11 @@
 FastAPI + SQLite app for 꿈꾸는봄결 (reading/debate tutoring): manages students, books, and study logs.
 No tests, no lint/typecheck, no CI. Frontend is a single Jinja2 SPA (vanilla JS + CSS, no build step).
 
+## AI가 바로 할 수 있는 일
+- 문제지 만들기·배포·삭제: `python quiz_cli.py --sample` 로 초안 견본을 보고 `--file` 로 넣는다. 절차는 `.agents/skills/quiz-creation/SKILL.md` 와 `docs/문제지_운영안내.md`.
+- 문제지 초안 규칙 공개 문서는 `/quiz-guide`(HTML)와 `/quiz-guide.txt`(텍스트)다. 원본은 `docs/문제지_초안_규칙.md` 하나이며 `quiz_guide.py`가 그대로 내려 준다.
+- 화면의 **AI에게 맡기기**가 만드는 요청 문구를 받으면 이 경로로 처리한다.
+
 ## 사용자 요구사항
 - 모든 사용자 대상 답변(작업 요약, 진행 상황, 질문에 대한 답변, 제안 등)은 반드시 한국어로 작성할 것.
 - 코드/파일 안의 주석·메시지 등 사용자에게 노출되는 텍스트 역시 한국어를 기본으로 한다 (기존 UI 문자열, 에러 메시지가 전부 한국어임).
