@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261202-quiz-guide">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261202-quiz4">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261202-quiz7">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2398,7 +2398,11 @@
                         <button type="button" id="quiz-editor-back" class="btn btn-sm btn-outline"><i class="fa-solid fa-arrow-left"></i> 목록</button>
                         <div class="quiz-editor-title">
                             <input type="text" id="quiz-editor-title" class="form-control" maxlength="200" aria-label="문제지 이름">
-                            <input type="text" id="quiz-editor-book" class="form-control quiz-book-input" maxlength="300" placeholder="도서명" aria-label="도서명">
+                            <span class="quiz-book-field">
+                                <input type="text" id="quiz-editor-book" class="form-control quiz-book-input" placeholder="도서 선택" aria-label="도서" readonly>
+                                <button type="button" id="btn-quiz-book" class="btn btn-sm btn-outline quiz-book-picker"><i class="fa-solid fa-book"></i> 도서 찾기</button>
+                                <span id="quiz-book-badge" class="quiz-book-badge" data-linked="0">미연결</span>
+                            </span>
                             <input type="text" id="quiz-editor-level" class="form-control quiz-level-input" maxlength="30" placeholder="레벨" aria-label="레벨">
                         </div>
                         <span id="quiz-editor-status" class="quiz-save-status"></span>
@@ -2406,6 +2410,7 @@
                             <button type="button" id="btn-quiz-delete" class="btn btn-sm quiz-danger">삭제</button>
                             <button type="button" id="btn-quiz-duplicate" class="btn btn-sm btn-outline">복제</button>
                             <button type="button" id="btn-quiz-save-meta" class="btn btn-sm"><i class="fa-solid fa-floppy-disk"></i> 저장</button>
+                            <button type="button" id="btn-quiz-preview" class="btn btn-sm btn-outline"><i class="fa-solid fa-play"></i> 테스트로 풀기</button>
                             <button type="button" id="btn-quiz-deploy" class="btn btn-sm btn-primary"><i class="fa-solid fa-qrcode"></i> 배포</button>
                         </div>
                     </div>
@@ -3175,6 +3180,24 @@
         </div>
     </div>
 
+    <dialog id="quiz-book-dialog" aria-labelledby="quiz-book-title">
+        <div class="quiz-attempt-head">
+            <div><h3 id="quiz-book-title">도서 찾기</h3><p class="text-muted">도서 목록에서 고르면 문제지가 그 도서와 연결됩니다.</p></div>
+            <button type="button" id="quiz-book-close" class="btn btn-outline">닫기</button>
+        </div>
+        <div class="quiz-import-body">
+            <div class="quiz-source-search">
+                <input type="search" id="quiz-book-search" class="form-control" placeholder="도서명·저자·출판사로 찾기">
+                <button type="button" id="btn-quiz-book-search" class="btn btn-sm btn-primary"><i class="fa-solid fa-magnifying-glass"></i> 찾기</button>
+            </div>
+            <div id="quiz-book-results" class="quiz-book-results"></div>
+            <div class="quiz-form-actions">
+                <button type="button" id="btn-quiz-book-clear" class="btn btn-sm btn-outline">도서 연결 해제</button>
+                <span class="quiz-form-spacer"></span>
+                <span class="quiz-foot-note">목록에 없는 도서는 먼저 도서 등록에서 추가해 주세요.</span>
+            </div>
+        </div>
+    </dialog>
     <dialog id="quiz-ai-dialog" aria-labelledby="quiz-ai-title">
         <div class="quiz-attempt-head">
             <div><h3 id="quiz-ai-title">AI에게 문제지 맡기기</h3><p class="text-muted">도서와 수업을 적고 요청 문구를 복사해 어사이드에게 붙여 넣으세요.</p></div>
@@ -3238,7 +3261,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261202-quiz6"></script>
+    <script src="/static/js/quiz_admin.js?v=20261202-quiz7"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

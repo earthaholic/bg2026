@@ -16,7 +16,8 @@
         pollTimer: null,
         tickTimer: null,
         results: null,
-        source: []
+        source: [],
+        books: []
     };
 
     function el(id) { return document.getElementById(id); }
@@ -186,7 +187,7 @@
         api('/api/user/quizzes/' + state.setId).then(function (data) {
             state.set = data;
             el('quiz-editor-title').value = data.title || '';
-            el('quiz-editor-book').value = data.book_title || '';
+            renderBookBadge(data);
             el('quiz-editor-level').value = data.level_label || '';
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
             renderTree();
@@ -318,7 +319,6 @@
         state.set.source_file_id = file.id;
         state.set.source_file_name = file.name;
         state.set.source_url = file.url || '';
-        if (!el('quiz-editor-book').value.trim()) el('quiz-editor-book').value = file.name;
         renderSource();
         saveMeta();
         notify('문제지에 자료를 연결했습니다.');
@@ -582,6 +582,7 @@
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
             renderTree();
             renderSource();
+            renderBookBadge(data);
             return data;
         });
     }
@@ -616,6 +617,8 @@
             level_label: el('quiz-editor-level').value.trim()
         };
         if (state.set) {
+            body.book_id = state.set.book_id || null;
+            body.clear_book = !state.set.book_id;
             body.source_file_id = state.set.source_file_id || '';
             body.source_file_name = state.set.source_file_name || '';
             body.source_url = state.set.source_url || '';
@@ -1008,6 +1011,102 @@
         }
     }
 
+    /* ------------------------------------------------------------ 도서 연결 */
+
+    function renderBookBadge(set) {
+        var badge = el('quiz-book-badge');
+        var input = el('quiz-editor-book');
+        if (!badge || !input) return;
+        var linked = !!(set && set.book_linked);
+        input.value = (set && set.book_title) || '';
+        badge.dataset.linked = linked ? '1' : '0';
+        badge.textContent = linked ? '도서 연결됨' : '미연결';
+        badge.title = linked
+            ? '도서 목록의 도서와 연결되어 있습니다. 나중에 도서별로 문제지를 찾을 수 있습니다.'
+            : '도서 목록에서 도서를 고르면 연결됩니다.';
+    }
+
+    function openBookPicker() {
+        var dialog = el('quiz-book-dialog');
+        if (!dialog) return;
+        el('quiz-book-search').value = (state.set && state.set.book_title) || '';
+        searchBooks();
+        if (dialog.showModal) dialog.showModal();
+    }
+
+    function searchBooks() {
+        var query = (el('quiz-book-search').value || '').trim();
+        var box = el('quiz-book-results');
+        box.innerHTML = '<div class="quiz-empty">도서를 찾는 중입니다…</div>';
+        api('/api/user/picker/books?q=' + encodeURIComponent(query)).then(function (data) {
+            var books = (data.books || []).concat(data.recent_books || []);
+            var seen = {};
+            state.books = books.filter(function (book) {
+                var key = String(book.row_id || book.Id);
+                if (seen[key]) return false;
+                seen[key] = true;
+                return true;
+            });
+            renderBookResults();
+        }).catch(function (error) {
+            box.innerHTML = '<div class="quiz-empty">' + error.message + '</div>';
+        });
+    }
+
+    function renderBookResults() {
+        var box = el('quiz-book-results');
+        box.innerHTML = '';
+        if (!state.books || !state.books.length) {
+            box.appendChild(make('div', 'quiz-empty', '찾는 도서가 없습니다.'));
+            return;
+        }
+        var current = state.set && state.set.book_id;
+        state.books.forEach(function (book) {
+            var bookId = book.Id || book.row_id;
+            var row = make('button', 'quiz-book-row' + (String(bookId) === String(current) ? ' active' : ''));
+            row.type = 'button';
+            row.appendChild(make('b', null, book.Title || '(제목 없음)'));
+            var meta = [book.Author, book.Publisher].filter(Boolean).join(' · ');
+            if (meta) row.appendChild(make('span', null, meta));
+            row.addEventListener('click', function () { pickBook(book); });
+            box.appendChild(row);
+        });
+    }
+
+    function pickBook(book) {
+        if (!state.set) return;
+        state.set.book_id = book.Id || book.row_id;
+        state.set.book_title = book.Title || '';
+        state.set.book_linked = true;
+        renderBookBadge(state.set);
+        var dialog = el('quiz-book-dialog');
+        if (dialog && dialog.close) dialog.close();
+        saveMeta();
+        notify('도서를 연결했습니다.');
+    }
+
+    function clearBook() {
+        if (!state.set) return;
+        state.set.book_id = null;
+        state.set.book_title = '';
+        state.set.book_linked = false;
+        renderBookBadge(state.set);
+        var dialog = el('quiz-book-dialog');
+        if (dialog && dialog.close) dialog.close();
+        saveMeta();
+        notify('도서 연결을 해제했습니다.');
+    }
+
+    /* ------------------------------------------------------------ 테스트로 풀기 */
+
+    function startPreview() {
+        if (!state.setId) return;
+        api('/api/user/quizzes/' + state.setId + '/preview', { method: 'POST' }).then(function (data) {
+            notify('테스트 링크를 열었습니다. 응답은 기록되지 않습니다.');
+            window.open(data.url, '_blank', 'noopener');
+        }).catch(function (error) { notify(error.message); });
+    }
+
     function bind() {
         var newButton = el('btn-quiz-new');
         if (newButton) newButton.addEventListener('click', createQuiz);
@@ -1084,6 +1183,24 @@
             var dialog = el('quiz-ai-dialog');
             if (dialog) dialog.close();
         });
+
+        var bookButton = el('btn-quiz-book');
+        if (bookButton) bookButton.addEventListener('click', openBookPicker);
+        var bookSearch = el('btn-quiz-book-search');
+        if (bookSearch) bookSearch.addEventListener('click', searchBooks);
+        var bookInput = el('quiz-book-search');
+        if (bookInput) bookInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') { event.preventDefault(); searchBooks(); }
+        });
+        var bookClose = el('quiz-book-close');
+        if (bookClose) bookClose.addEventListener('click', function () {
+            var dialog = el('quiz-book-dialog');
+            if (dialog) dialog.close();
+        });
+        var bookClear = el('btn-quiz-book-clear');
+        if (bookClear) bookClear.addEventListener('click', clearBook);
+        var previewButton = el('btn-quiz-preview');
+        if (previewButton) previewButton.addEventListener('click', startPreview);
 
         el('quiz-deploy-back').addEventListener('click', function () { go('quiz-list'); });
         el('quiz-class-search').addEventListener('input', renderClassList);

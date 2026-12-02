@@ -188,7 +188,21 @@
 .quiz-status.anon { margin-left: .35rem; color: var(--text-muted); background: rgba(148, 163, 184, .16); }
 .quiz-live-student.anon { border-style: dashed; }
 .quiz-live-student.anon::before { background: #64748b; }
-#quiz-import-dialog, #quiz-ai-dialog { width: min(720px, 92vw); max-height: 84vh; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-dark); color: var(--text-main); padding: 0; overflow: auto; }
-#quiz-import-dialog::backdrop, #quiz-ai-dialog::backdrop { background: rgba(2, 6, 23, .6); }
+#quiz-import-dialog, #quiz-ai-dialog, #quiz-book-dialog { width: min(720px, 92vw); max-height: 84vh; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-dark); color: var(--text-main); padding: 0; overflow: auto; }
+#quiz-import-dialog::backdrop, #quiz-ai-dialog::backdrop, #quiz-book-dialog::backdrop { background: rgba(2, 6, 23, .6); }
 .quiz-import-body { display: flex; flex-direction: column; gap: .5rem; padding: 0 1rem 1rem; }
 .quiz-import-body textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; }
+
+
+/* 도서 선택 */
+.quiz-book-field { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.quiz-book-field .quiz-book-input { min-width: 160px; max-width: 240px; cursor: default; }
+.quiz-book-picker { white-space: nowrap; }
+.quiz-book-badge { font-size: .66rem; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-color); color: var(--text-dim); white-space: nowrap; }
+.quiz-book-badge[data-linked="1"] { color: #34d399; border-color: rgba(16, 185, 129, .35); background: rgba(16, 185, 129, .12); }
+.quiz-book-results { display: flex; flex-direction: column; gap: .3rem; max-height: 320px; overflow-y: auto; }
+.quiz-book-row { display: flex; flex-direction: column; gap: .15rem; text-align: left; padding: .5rem .6rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card-hover); color: var(--text-muted); cursor: pointer; }
+.quiz-book-row:hover { border-color: var(--primary); }
+.quiz-book-row.active { border-color: var(--primary); background: var(--bg-selection); }
+.quiz-book-row b { font-size: .8rem; color: var(--text-main); }
+.quiz-book-row span { font-size: .7rem; color: var(--text-dim); }

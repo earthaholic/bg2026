@@ -169,3 +169,26 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .q-dialog button { width: 100%; height: 52px; border-radius: 14px; font-size: 15px; font-weight: 800; margin-top: 10px; }
 .q-dialog .primary { background: var(--q-blue); color: #fff; box-shadow: 0 4px 0 var(--q-blue-dark); }
 .q-dialog .ghost { background: #fff; border: 1.5px solid var(--q-line); color: #8b97a7; font-weight: 700; }
+
+
+/* 테스트 모드 채점 결과 */
+.q-preview-score {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: .5rem;
+    margin: 1rem 0 .5rem;
+}
+.q-preview-score b { font-size: 1.6rem; letter-spacing: -.02em; color: var(--q-ink, #0f172a); }
+.q-preview-score span { font-size: .78rem; color: #64748b; }
+.q-preview-items { display: flex; flex-direction: column; gap: .5rem; margin: 1rem 0 1.4rem; }
+.q-preview-item { padding: .7rem .8rem; border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; }
+.q-preview-item.ok { border-color: #a7f3d0; background: #ecfdf5; }
+.q-preview-item.no { border-color: #fecaca; background: #fef2f2; }
+.q-preview-head { display: flex; align-items: flex-start; gap: .5rem; }
+.q-preview-head b { flex: 1; font-size: .88rem; line-height: 1.45; color: #0f172a; }
+.q-preview-mark { flex: none; font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e2e8f0; color: #475569; }
+.q-preview-item.ok .q-preview-mark { background: #d1fae5; color: #047857; }
+.q-preview-item.no .q-preview-mark { background: #fee2e2; color: #b91c1c; }
+.q-preview-line { margin-top: .35rem; font-size: .78rem; color: #475569; }
+.q-preview-line.expected { color: #1d4ed8; }

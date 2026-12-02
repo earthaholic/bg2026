@@ -34,3 +34,18 @@ test('가져오기 창은 줄글 초안과 JSON을 모두 받는다', () => {
     assert.match(js, /body\.questions = questions;/);
     assert.match(template, /문제 초안/);
 });
+
+test('편집 화면에서 도서를 고르고 테스트로 풀 수 있다', () => {
+    assert.match(template, /id="btn-quiz-book"/);
+    assert.match(template, /id="quiz-book-dialog"/);
+    assert.match(template, /id="quiz-book-results"/);
+    assert.match(template, /id="btn-quiz-book-clear"/);
+    assert.match(template, /id="btn-quiz-preview"/);
+    assert.match(template, /id="quiz-editor-book"[^>]*readonly/);
+    assert.match(js, /function openBookPicker\(/);
+    assert.match(js, /\/api\/user\/picker\/books\?q=/);
+    assert.match(js, /body\.book_id = state\.set\.book_id \|\| null;/);
+    assert.match(js, /body\.clear_book = !state\.set\.book_id;/);
+    assert.match(js, /function startPreview\(/);
+    assert.match(js, /\/preview', \{ method: 'POST' \}/);
+});

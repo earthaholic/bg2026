@@ -19,7 +19,8 @@
         pickWord: null,
         pickMatchLeft: null,
         submitting: false,
-        result: null
+        result: null,
+        preview: false
     };
 
     function make(tag, className, text) {
@@ -96,6 +97,13 @@
                 if (!data.questions || !data.questions.length) {
                     showError('아직 문항이 없는 문제지입니다.');
                     return;
+                }
+                if (data.preview) {
+                    state.preview = true;
+                    state.step = 'question';
+                    state.index = 0;
+                    state.answers = {};
+                    state.startedAt = Date.now();
                 }
                 render();
             })
@@ -200,7 +208,8 @@
         root.appendChild(top);
 
         var main = make('div', 'quiz-main');
-        main.appendChild(make('div', 'quiz-kicker', question.type_label));
+        main.appendChild(make('div', 'quiz-kicker',
+            (state.preview ? '테스트 모드 · ' : '') + question.type_label));
         var promptText = question.type === 'blank'
             ? String(question.prompt || '').replace(/___/g, ' 빈칸 ')
             : question.prompt;
@@ -486,30 +495,100 @@
             });
     }
 
+    function formatGiven(item) {
+        var given = item && item.given;
+        if (given === undefined || given === null || given === '') return '응답 없음';
+        if (item.type === 'choice' && item.options && item.options.length) {
+            var index = typeof given === 'number' ? given : Number(given);
+            if (item.options[index] !== undefined) return item.options[index];
+        }
+        if (Array.isArray(given)) return given.join(' · ');
+        if (typeof given === 'object') {
+            return Object.keys(given)
+                .sort(function (a, b) { return Number(a) - Number(b); })
+                .map(function (key) { return given[key]; }).join(' · ');
+        }
+        return String(given);
+    }
+
+    function formatExpected(item) {
+        var expected = (item && item.expected) || [];
+        if (!expected.length) return '정답 없음';
+        if (item.type === 'choice' && item.options && item.options.length) {
+            var index = Number(expected[0]);
+            if (item.options[index] !== undefined) return item.options[index];
+        }
+        return expected.join(' · ');
+    }
+
     function renderDone() {
         clear();
+        var preview = state.preview;
+        var result = state.result || {};
         var wrap = make('div', 'q-done');
         var mark = make('div', 'mark');
         mark.appendChild(make('i'));
         wrap.appendChild(mark);
-        wrap.appendChild(make('h1', null, '다 풀었어요!'));
-        wrap.appendChild(make('p', null, '선생님이 확인하고 알려 드릴게요.'));
+        wrap.appendChild(make('h1', null, preview ? '테스트 완료!' : '다 풀었어요!'));
+        wrap.appendChild(make('p', null, preview
+            ? '채점 결과를 바로 보여 드려요. 이 응답은 저장되지 않습니다.'
+            : '선생님이 확인하고 알려 드릴게요.'));
+
+        if (preview) {
+            var scoreBox = make('div', 'q-preview-score');
+            scoreBox.appendChild(make('b', null, (result.score || 0) + ' / ' + (result.max_score || 0) + '점'));
+            scoreBox.appendChild(make('span', null, '자동 채점 결과'));
+            wrap.appendChild(scoreBox);
+
+            var list = make('div', 'q-preview-items');
+            (result.items || []).forEach(function (item, index) {
+                var row = make('div', 'q-preview-item ' + (item.correct ? 'ok' : 'no'));
+                var head = make('div', 'q-preview-head');
+                head.appendChild(make('b', null, (index + 1) + '. ' + item.prompt));
+                head.appendChild(make('span', 'q-preview-mark', item.correct ? '정답' : '오답'));
+                row.appendChild(head);
+                row.appendChild(make('div', 'q-preview-line', '내 답: ' + formatGiven(item)));
+                row.appendChild(make('div', 'q-preview-line expected', '정답: ' + formatExpected(item)));
+                list.appendChild(row);
+            });
+            wrap.appendChild(list);
+        }
 
         var summary = make('div', 'q-summary');
         summary.appendChild(row('문제지', state.quiz.title || ''));
-        summary.appendChild(row('푼 사람', state.studentName || '익명'));
+        if (preview) {
+            summary.appendChild(row('모드', '테스트 (기록 안 됨)'));
+        } else {
+            summary.appendChild(row('푼 사람', state.studentName || '익명'));
+        }
         summary.appendChild(make('div', 'div'));
-        var submittedAt = state.result && state.result.submitted_at ? new Date(state.result.submitted_at) : new Date();
+        var submittedAt = result.submitted_at ? new Date(result.submitted_at) : new Date();
         summary.appendChild(row('제출 시각', formatTime(submittedAt)));
         summary.appendChild(row('푼 시간', formatDuration(Math.round((Date.now() - state.startedAt) / 1000))));
         wrap.appendChild(summary);
-        wrap.appendChild(make('p', 'note', '정답은 수업 시간에 함께 확인해요. 창을 닫아도 제출한 답은 지워지지 않아요.'));
+        wrap.appendChild(make('p', 'note', preview
+            ? '학생에게 낼 때는 문제지 화면의 배포로 수업을 골라 주세요.'
+            : '정답은 수업 시간에 함께 확인해요. 창을 닫아도 제출한 답은 지워지지 않아요.'));
         root.appendChild(wrap);
 
         var foot = make('div', 'quiz-foot');
+        if (preview) {
+            var again = make('button', 'quiz-btn', '다시 풀기');
+            again.type = 'button';
+            again.addEventListener('click', function () {
+                state.step = 'question';
+                state.index = 0;
+                state.answers = {};
+                state.result = null;
+                state.startedAt = Date.now();
+                state.pickWord = null;
+                state.pickMatchLeft = null;
+                render();
+            });
+            foot.appendChild(again);
+        }
         var close = make('button', 'quiz-btn prev', '닫기');
         close.type = 'button';
-        close.style.width = '100%';
         close.addEventListener('click', function () { window.close(); });
         foot.appendChild(close);
         root.appendChild(foot);

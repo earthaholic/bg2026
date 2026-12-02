@@ -303,16 +303,51 @@ def grade_answers(questions: List[Dict[str, Any]], answers: Dict[str, Any]):
     return score, detail
 
 
+def _book_row(conn, book_id) -> Optional[Dict[str, Any]]:
+    """도서 번호로 실제 도서를 찾는다(Id와 rowid 둘 다 받는다)."""
+    if not book_id:
+        return None
+    try:
+        row = conn.execute(
+            'SELECT rowid AS RowId, Id, Title FROM "Books" WHERE rowid = ? OR Id = ? LIMIT 1',
+            (book_id, book_id),
+        ).fetchone()
+    except Exception:  # 도서 테이블이 없는 초기 DB
+        return None
+    if not row:
+        return None
+    return {'Id': row['Id'] if row['Id'] is not None else row['RowId'], 'Title': row['Title'] or ''}
+
+
+def _match_book(conn, title: str) -> Optional[Dict[str, Any]]:
+    """도서명이 목록과 똑같으면 그 도서로 연결한다."""
+    name = (title or '').strip()
+    if not name:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT rowid AS RowId, Id, Title FROM \"Books\" "
+            "WHERE TRIM(COALESCE(\"Title\", '')) = ? ORDER BY rowid LIMIT 1",
+            (name,),
+        ).fetchone()
+    except Exception:  # 도서 테이블이 없는 초기 DB
+        return None
+    if not row:
+        return None
+    return {'Id': row['Id'] if row['Id'] is not None else row['RowId'], 'Title': row['Title'] or ''}
+
+
 def _set_row(conn, row) -> Dict[str, Any]:
     question_count = conn.execute(
         'SELECT COUNT(*) FROM QuizQuestions WHERE SetId = ?', (row['id'],)
     ).fetchone()[0]
     used = conn.execute(
-        'SELECT COUNT(*) FROM QuizDeployments WHERE SetId = ?', (row['id'],)
+        'SELECT COUNT(*) FROM QuizDeployments WHERE SetId = ? AND ClassId > 0', (row['id'],)
     ).fetchone()[0]
     return {
         'id': row['id'],
         'book_id': row['BookId'],
+        'book_linked': bool(row['BookId']),
         'book_title': row['BookTitle'],
         'title': row['Title'],
         'level_label': row['LevelLabel'],
@@ -396,6 +431,8 @@ class SetUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=200)
     level_label: Optional[str] = Field(None, max_length=30)
     book_title: Optional[str] = Field(None, max_length=300)
+    book_id: Optional[int] = None
+    clear_book: bool = False
     note: Optional[str] = Field(None, max_length=1000)
     source_file_id: Optional[str] = Field(None, max_length=200)
     source_file_name: Optional[str] = Field(None, max_length=300)
@@ -440,8 +477,8 @@ def list_quizzes(
     conn = get_db_connection()
     try:
         sql = '''SELECT s.*,
-                   (SELECT MAX(d.CreatedAt) FROM QuizDeployments d WHERE d.SetId = s.id) AS LastUsedAt,
-                   (SELECT d.ClassName FROM QuizDeployments d WHERE d.SetId = s.id
+                   (SELECT MAX(d.CreatedAt) FROM QuizDeployments d WHERE d.SetId = s.id AND d.ClassId > 0) AS LastUsedAt,
+                   (SELECT d.ClassName FROM QuizDeployments d WHERE d.SetId = s.id AND d.ClassId > 0
                      ORDER BY d.id DESC LIMIT 1) AS LastClassName
                  FROM QuizSets s'''
         clauses = []
@@ -472,12 +509,16 @@ def create_quiz(payload: SetCreate, current_user: Dict[str, Any] = Depends(get_c
     now = _iso()
     conn = get_db_connection()
     try:
+        book_row = _book_row(conn, payload.book_id)
+        book_title = _clean_text(payload.book_title, 300)
+        if book_row is not None:
+            book_title = _clean_text(book_row['Title'], 300)
         cursor = conn.execute(
             '''INSERT INTO QuizSets (BookId, BookTitle, Title, LevelLabel, SectionsJson, Note,
                                     SourceFileId, SourceFileName, SourceUrl,
                                     CreatedBy, UpdatedBy, CreatedAt, UpdatedAt)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-            (payload.book_id, _clean_text(payload.book_title, 300), _clean_text(payload.title, 200),
+            (book_row['Id'] if book_row else None, book_title, _clean_text(payload.title, 200),
              _clean_text(payload.level_label, 30), '[]', _clean_text(payload.note, 1000),
              _clean_text(payload.source_file_id, 200), _clean_text(payload.source_file_name, 300),
              _clean_text(payload.source_url, 1000),
@@ -527,6 +568,11 @@ def update_quiz(set_id: int, payload: SetUpdate, current_user: Dict[str, Any] = 
     try:
         row = _require_set(conn, set_id)
         before = _set_row(conn, row)
+        book_row = None
+        if payload.book_id is not None:
+            book_row = _book_row(conn, payload.book_id)
+            if book_row is None:
+                raise HTTPException(status_code=404, detail='도서를 찾을 수 없습니다.')
         fields, params = [], []
         if payload.title is not None:
             fields.append('Title = ?')
@@ -534,9 +580,18 @@ def update_quiz(set_id: int, payload: SetUpdate, current_user: Dict[str, Any] = 
         if payload.level_label is not None:
             fields.append('LevelLabel = ?')
             params.append(_clean_text(payload.level_label, 30))
+        if payload.clear_book:
+            fields.append('BookId = NULL')
+            book_row = None
+        elif book_row is not None:
+            fields.append('BookId = ?')
+            params.append(book_row['Id'])
         if payload.book_title is not None:
             fields.append('BookTitle = ?')
             params.append(_clean_text(payload.book_title, 300))
+        elif book_row is not None:
+            fields.append('BookTitle = ?')
+            params.append(_clean_text(book_row['Title'], 300))
         if payload.source_file_id is not None:
             fields.append('SourceFileId = ?')
             params.append(_clean_text(payload.source_file_id, 200))
@@ -883,6 +938,43 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
         conn.close()
 
 
+@router.post('/quizzes/{set_id}/preview')
+def start_preview(set_id: int, request: Request, minutes: int = 120,
+                  current_user: Dict[str, Any] = Depends(get_current_staff)):
+    """반에 내지 않고 선생님이 직접 풀어 보는 링크를 만든다. 응답은 기록하지 않는다."""
+    conn = get_db_connection()
+    try:
+        _require_set(conn, set_id)
+        questions = _question_rows(conn, set_id)
+        if not questions:
+            raise HTTPException(status_code=400, detail='문항이 없는 문제지는 풀어 볼 수 없습니다.')
+        minutes = max(5, min(600, _as_int(minutes, 120)))
+        opened = _now()
+        token = secrets.token_urlsafe(12)
+        cursor = conn.execute(
+            '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt)
+               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?)''',
+            (set_id, current_user['username'], token, _iso(opened),
+             _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened)),
+        )
+        write_audit_log('QuizDeployments', cursor.lastrowid, 'INSERT', None,
+                        {'SetId': set_id, 'preview': True, 'minutes': minutes}, None,
+                        current_user['username'], current_user.get('role', ''), connection=conn)
+        conn.commit()
+        base = str(request.base_url).rstrip('/')
+        return {
+            'deployment_id': cursor.lastrowid,
+            'token': token,
+            'url': base + '/q/' + token,
+            'closes_at': _iso(opened + timedelta(minutes=minutes)),
+            'question_count': len(questions),
+            'preview': True,
+        }
+    finally:
+        conn.close()
+
+
 @router.get('/quiz-deployments/{deployment_id}')
 def deployment_status(deployment_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     conn = get_db_connection()
@@ -1110,8 +1202,9 @@ def public_quiz(token: str):
         deployment = _active_deployment(conn, token)
         set_row = _require_set(conn, deployment['SetId'])
         questions = [_public_question(item) for item in _question_rows(conn, deployment['SetId'])]
-        students = _class_students(conn, deployment['ClassId'])
-        submitted_ids = {item['StudentRowId'] for item in conn.execute(
+        preview = (deployment['ClassId'] or 0) == 0
+        students = [] if preview else _class_students(conn, deployment['ClassId'])
+        submitted_ids = set() if preview else {item['StudentRowId'] for item in conn.execute(
             'SELECT StudentRowId FROM QuizAttempts WHERE DeploymentId = ?', (deployment['id'],)
         ).fetchall() if item['StudentRowId']}
         closes = _parse_iso(deployment['ClosesAt'])
@@ -1124,6 +1217,7 @@ def public_quiz(token: str):
             'class_name': deployment['ClassName'],
             'closes_at': deployment['ClosesAt'],
             'remaining_sec': max(0, remaining),
+            'preview': preview,
             'questions': questions,
             'students': [
                 {'id': item['RowId'], 'name': item['Name'], 'submitted': item['RowId'] in submitted_ids}
@@ -1147,7 +1241,10 @@ def public_submit(token: str, payload: PublicSubmit):
         student_row = None
         student_name = ''
         anonymous = bool(payload.anonymous)
-        if payload.student_id is not None:
+        preview = (deployment['ClassId'] or 0) == 0
+        if preview:
+            student_name = '테스트'
+        elif payload.student_id is not None:
             student_row = conn.execute(
                 'SELECT s.rowid AS RowId, s.Name AS Name FROM ClassStudents cs '
                 'JOIN Students s ON s.rowid = cs.StudentId OR s.Id = cs.StudentId '
@@ -1191,6 +1288,22 @@ def public_submit(token: str, payload: PublicSubmit):
         score, detail = grade_answers(questions, answers)
         max_score = max_score_of(questions)
         now = _iso()
+        if preview:
+            items = []
+            for question in questions:
+                key = str(question['id'])
+                items.append({
+                    'id': question['id'],
+                    'type': question['type'],
+                    'type_label': question['type_label'],
+                    'prompt': question['prompt'],
+                    'options': question['options'],
+                    'given': answers.get(key),
+                    'expected': question['answer'],
+                    'correct': (detail.get(key) or {}).get('correct'),
+                })
+            return {'ok': True, 'preview': True, 'submitted_at': now, 'student_name': student_name,
+                    'score': score, 'max_score': max_score, 'items': items}
         conn.execute(
             '''INSERT INTO QuizAttempts (DeploymentId, StudentRowId, StudentName, IsAnonymous,
                    SubmittedAt, DurationSec, AutoScore, MaxScore, AnswersJson, DetailJson)
@@ -1249,6 +1362,7 @@ class ImportPayload(BaseModel):
     source_file_name: str = Field('', max_length=300)
     source_url: str = Field('', max_length=1000)
     replace: bool = False
+    book_id: Optional[int] = None
     # 줄글 초안(AI가 쓴 문제 목록)을 그대로 받는다. questions 가 있으면 그쪽을 쓴다.
     text: str = Field('', max_length=200000)
     questions: List[ImportQuestion] = Field(default_factory=list)
@@ -1274,6 +1388,10 @@ def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
     now = _iso()
     conn = get_db_connection()
     try:
+        book_row = _book_row(conn, meta.get('book_id'))
+        if book_row is None and str(meta.get('book_title') or '').strip():
+            book_row = _match_book(conn, meta.get('book_title'))
+        book_title = _clean_text(book_row['Title'] if book_row else meta.get('book_title'), 300)
         set_id = meta.get('set_id')
         if set_id:
             set_row = _require_set(conn, set_id)
@@ -1281,9 +1399,16 @@ def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
             if meta.get('replace'):
                 conn.execute('DELETE FROM QuizQuestions WHERE SetId = ?', (set_id,))
             fields, params = ['UpdatedBy = ?', 'UpdatedAt = ?'], [current_user['username'], now]
+            if book_row is not None:
+                fields.append('BookId = ?')
+                params.append(book_row['Id'])
+                fields.append('BookTitle = ?')
+                params.append(book_title)
+            elif str(meta.get('book_title') or '').strip():
+                fields.append('BookTitle = ?')
+                params.append(_clean_text(meta.get('book_title'), 300))
             for column, value, limit in (
                 ('Title', meta.get('title', ''), 200),
-                ('BookTitle', meta.get('book_title', ''), 300),
                 ('LevelLabel', meta.get('level_label', ''), 30),
                 ('SourceFileId', meta.get('source_file_id', ''), 200),
                 ('SourceFileName', meta.get('source_file_name', ''), 300),
@@ -1302,7 +1427,7 @@ def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
                                         SourceFileId, SourceFileName, SourceUrl,
                                         CreatedBy, UpdatedBy, CreatedAt, UpdatedAt)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                (None, _clean_text(meta.get('book_title'), 300), title,
+                (book_row['Id'] if book_row else None, book_title, title,
                  _clean_text(meta.get('level_label'), 30), '[]', _clean_text(meta.get('note'), 1000),
                  _clean_text(meta.get('source_file_id'), 200),
                  _clean_text(meta.get('source_file_name'), 300),
@@ -1354,6 +1479,7 @@ def import_quiz(payload: ImportPayload, current_user: Dict[str, Any] = Depends(g
     """
     meta = {
         'set_id': payload.set_id,
+        'book_id': payload.book_id,
         'title': payload.title,
         'book_title': payload.book_title,
         'level_label': payload.level_label,
