@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from auth import get_current_staff, get_current_user
 from database import get_db_connection, write_audit_log
 import gdrive
+import quiz_draft
 
 router = APIRouter(prefix='/api/user')
 public_router = APIRouter(prefix='/api/quiz')
@@ -1248,59 +1249,64 @@ class ImportPayload(BaseModel):
     source_file_name: str = Field('', max_length=300)
     source_url: str = Field('', max_length=1000)
     replace: bool = False
+    # 줄글 초안(AI가 쓴 문제 목록)을 그대로 받는다. questions 가 있으면 그쪽을 쓴다.
+    text: str = Field('', max_length=200000)
     questions: List[ImportQuestion] = Field(default_factory=list)
 
 
-@router.post('/quizzes/import')
-def import_quiz(payload: ImportPayload, current_user: Dict[str, Any] = Depends(get_current_staff)):
-    """AI가 만든 문항 묶음을 문제지로 한 번에 넣는다.
-
-    set_id 가 없으면 새 문제지를 만들고, 있으면 그 문제지에 이어 붙인다.
-    replace=true 면 기존 문항을 지우고 넣는다.
-    """
-    if not payload.questions:
-        raise HTTPException(status_code=400, detail='가져올 문항이 없습니다.')
+def validate_import_questions(raw_questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """가져온 문항을 검사한다. 표기가 조금 달라도 다듬어서 받는다."""
     validated = []
-    for index, item in enumerate(payload.questions, start=1):
+    for index, item in enumerate(raw_questions, start=1):
+        data = quiz_draft.normalize_question(item)
         try:
-            validated.append(_validate_question(QuestionPayload(**item.model_dump())))
+            validated.append(_validate_question(QuestionPayload(**data)))
         except HTTPException as error:
-            raise HTTPException(status_code=400,
-                                detail='%d번 문항: %s' % (index, error.detail))
+            raise HTTPException(status_code=400, detail='%d번 문항: %s' % (index, error.detail))
+    return validated
+
+
+def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
+                current_user: Dict[str, Any]) -> Dict[str, Any]:
+    """검사한 문항을 문제지에 저장한다. 화면·CLI가 같은 길을 쓴다."""
+    if not validated:
+        raise HTTPException(status_code=400, detail='가져올 문항이 없습니다.')
     now = _iso()
     conn = get_db_connection()
     try:
-        if payload.set_id:
-            set_row = _require_set(conn, payload.set_id)
+        set_id = meta.get('set_id')
+        if set_id:
+            set_row = _require_set(conn, set_id)
             set_id = set_row['id']
-            if payload.replace:
+            if meta.get('replace'):
                 conn.execute('DELETE FROM QuizQuestions WHERE SetId = ?', (set_id,))
             fields, params = ['UpdatedBy = ?', 'UpdatedAt = ?'], [current_user['username'], now]
             for column, value, limit in (
-                ('Title', payload.title, 200),
-                ('BookTitle', payload.book_title, 300),
-                ('LevelLabel', payload.level_label, 30),
-                ('SourceFileId', payload.source_file_id, 200),
-                ('SourceFileName', payload.source_file_name, 300),
-                ('SourceUrl', payload.source_url, 1000),
+                ('Title', meta.get('title', ''), 200),
+                ('BookTitle', meta.get('book_title', ''), 300),
+                ('LevelLabel', meta.get('level_label', ''), 30),
+                ('SourceFileId', meta.get('source_file_id', ''), 200),
+                ('SourceFileName', meta.get('source_file_name', ''), 300),
+                ('SourceUrl', meta.get('source_url', ''), 1000),
             ):
-                if value.strip():
+                if str(value or '').strip():
                     fields.append('%s = ?' % column)
                     params.append(_clean_text(value, limit))
             params.append(set_id)
             conn.execute('UPDATE QuizSets SET ' + ', '.join(fields) + ' WHERE id = ?', params)
         else:
-            title = (_clean_text(payload.title, 200) or _clean_text(payload.book_title, 300)
+            title = (_clean_text(meta.get('title'), 200) or _clean_text(meta.get('book_title'), 300)
                      or '새 문제지')
             cursor = conn.execute(
                 '''INSERT INTO QuizSets (BookId, BookTitle, Title, LevelLabel, SectionsJson, Note,
                                         SourceFileId, SourceFileName, SourceUrl,
                                         CreatedBy, UpdatedBy, CreatedAt, UpdatedAt)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                (None, _clean_text(payload.book_title, 300), title,
-                 _clean_text(payload.level_label, 30), '[]', _clean_text(payload.note, 1000),
-                 _clean_text(payload.source_file_id, 200), _clean_text(payload.source_file_name, 300),
-                 _clean_text(payload.source_url, 1000),
+                (None, _clean_text(meta.get('book_title'), 300), title,
+                 _clean_text(meta.get('level_label'), 30), '[]', _clean_text(meta.get('note'), 1000),
+                 _clean_text(meta.get('source_file_id'), 200),
+                 _clean_text(meta.get('source_file_name'), 300),
+                 _clean_text(meta.get('source_url'), 1000),
                  current_user['username'], current_user['username'], now, now),
             )
             set_id = cursor.lastrowid
@@ -1327,7 +1333,7 @@ def import_quiz(payload: ImportPayload, current_user: Dict[str, Any] = Depends(g
             order_no += 1
         set_row = _require_set(conn, set_id)
         write_audit_log('QuizSets', set_id, 'UPDATE', None,
-                        {'imported': len(validated), 'source': payload.source_file_name}, None,
+                        {'imported': len(validated), 'source': meta.get('source_file_name', '')}, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         result = _set_row(conn, set_row)
@@ -1337,3 +1343,35 @@ def import_quiz(payload: ImportPayload, current_user: Dict[str, Any] = Depends(g
         return result
     finally:
         conn.close()
+
+
+@router.post('/quizzes/import')
+def import_quiz(payload: ImportPayload, current_user: Dict[str, Any] = Depends(get_current_staff)):
+    """AI가 만든 문제지 초안을 한 번에 넣는다.
+
+    `text` 에 줄글 초안이나 JSON을 그대로 넣거나, `questions` 에 문항 목록을 넣는다.
+    set_id 가 없으면 새 문제지를 만들고, 있으면 그 문제지에 이어 붙인다.
+    """
+    meta = {
+        'set_id': payload.set_id,
+        'title': payload.title,
+        'book_title': payload.book_title,
+        'level_label': payload.level_label,
+        'note': payload.note,
+        'source_file_id': payload.source_file_id,
+        'source_file_name': payload.source_file_name,
+        'source_url': payload.source_url,
+        'replace': payload.replace,
+    }
+    raw_questions = [item.model_dump() for item in payload.questions]
+    if not raw_questions and payload.text.strip():
+        try:
+            parsed = quiz_draft.parse_any(payload.text)
+        except quiz_draft.DraftError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+        raw_questions = parsed['questions']
+        for key in ('title', 'book_title', 'level_label'):
+            if not str(meta.get(key) or '').strip():
+                meta[key] = parsed.get(key, '')
+    validated = validate_import_questions(raw_questions)
+    return save_import(meta, validated, current_user)

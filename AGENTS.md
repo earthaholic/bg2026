@@ -405,3 +405,11 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - `TeacherPayrollLines`에 확정된 기록과 마감된 달은 역할과 관계없이 거부한다. 일반 선생님은 기존 학습 기록 변경 권한(본인 진행·마감 전)만 가지며 다른 선생님 기록은 403이다.
 - 이미 같은 구분이면 아무것도 쓰지 않고 `changed_rows=0`을 반환한다.
 - 검증: `tests/test_payroll_lesson_type_change.py`, `node --test tests/test_payroll_lesson_type_change_ui.js`.
+
+
+## 문제지 초안 가져오기(AI)
+- AI가 문제지를 만들 때는 `quiz_draft.py`(줄글 초안 해석)와 `quiz_cli.py`(명령줄)를 쓴다. 초안 형식과 사용법은 `docs/문제지_운영안내.md`에 있다.
+- `python quiz_cli.py --file 초안.txt --dry-run` 으로 먼저 해석을 확인하고, `--set N`으로 기존 문제지에 붙이고, `--publish CLASS_ID --base-url ...`로 바로 배포한다. `--delete N`은 배포·응답까지 함께 지운다.
+- 문항 유형은 `choice`(객관식)·`match`(짝 연결)·`blank`(빈칸 채우기)·`order`(순서 배열) 네 가지뿐이다. 짧은 답·서술형은 없앴고(`RETIRED_TYPES`), 섹션 구분도 쓰지 않는다(모두 `SectionIndex=0`).
+- 화면의 `문제 초안 넣기`는 같은 해석기를 쓴다. `POST /api/user/quizzes/import`에 `text`(줄글/JSON) 또는 `questions`(목록)를 보낸다.
+- 검증: `tests/test_quiz_draft.py`, `tests/test_quiz_feedback.py`, `tests/test_quiz.py`.

@@ -3170,7 +3170,7 @@
 
     <dialog id="quiz-import-dialog" aria-labelledby="quiz-import-title">
         <div class="quiz-attempt-head">
-            <div><h3 id="quiz-import-title">문제 가져오기</h3><p class="text-muted">AI가 만든 문항 묶음(JSON)을 그대로 붙여 넣습니다.</p></div>
+            <div><h3 id="quiz-import-title">문제 초안 넣기</h3><p class="text-muted">AI가 쓴 초안을 그대로 붙여 넣으세요. JSON도 됩니다.</p></div>
             <button type="button" id="quiz-import-close" class="btn btn-outline">닫기</button>
         </div>
         <div class="quiz-import-body">
@@ -3178,10 +3178,17 @@
                 <input type="text" id="quiz-import-title-input" class="form-control" placeholder="문제지 이름 (비우면 지금 문제지 이름)">
                 <input type="text" id="quiz-import-book-input" class="form-control" placeholder="도서명">
             </div>
-            <label class="quiz-label" for="quiz-import-json">문항 JSON</label>
+            <label class="quiz-label" for="quiz-import-json">문제 초안</label>
             <textarea id="quiz-import-json" class="form-control" rows="10" spellcheck="false"
-                placeholder='[{"type":"choice","prompt":"...","options":["가","나","다"],"answer":["0"],"points":1}]'></textarea>
-            <p class="quiz-foot-note">문항 유형은 객관식·짝 연결·빈칸 채우기·순서 배열입니다. 지금 연 문제지에 이어 붙습니다.</p>
+                placeholder='1. [객관식] (1점) 호랑이가 가장 먼저 만난 것은?
+① 아기 토끼
+② 어미 닭
+정답: ②
+
+2. [짝 연결] 낱말과 뜻을 이어 보세요
+간식 = 끼니 사이에 먹는 음식
+호랑이 = 줄무늬가 있는 큰 짐승'></textarea>
+            <p class="quiz-foot-note">`1. [객관식] 문제` 아래에 ① 보기와 `정답: ①`을 적으면 됩니다. 짝 연결은 `왼쪽 = 오른쪽`, 빈칸은 `___`와 `보기:`·`정답:`, 순서는 적은 차례를 정답으로 봅니다. 지금 연 문제지에 이어 붙습니다.</p>
             <div class="quiz-form-error hidden" id="quiz-import-error" role="alert"></div>
             <div class="quiz-form-actions">
                 <span class="quiz-form-spacer"></span>
@@ -3202,7 +3209,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261202-quiz2"></script>
+    <script src="/static/js/quiz_admin.js?v=20261202-quiz3"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

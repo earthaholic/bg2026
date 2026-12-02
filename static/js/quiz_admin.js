@@ -352,32 +352,37 @@
         error.classList.add('hidden');
         var raw = el('quiz-import-json').value.trim();
         if (!raw) {
-            error.textContent = '문항 JSON을 붙여 넣어 주세요.';
+            error.textContent = '문제 초안을 붙여 넣어 주세요.';
             error.classList.remove('hidden');
             return;
         }
-        var parsed;
-        try {
-            parsed = JSON.parse(raw);
-        } catch (problem) {
-            error.textContent = 'JSON 형식이 맞지 않습니다: ' + problem.message;
-            error.classList.remove('hidden');
-            return;
-        }
-        var questions = Array.isArray(parsed) ? parsed : (parsed.questions || []);
-        if (!questions.length) {
-            error.textContent = '문항 목록이 비어 있습니다.';
-            error.classList.remove('hidden');
-            return;
+        var body = {
+            set_id: state.setId,
+            title: el('quiz-import-title-input').value.trim(),
+            book_title: el('quiz-import-book-input').value.trim()
+        };
+        if (raw.charAt(0) === '[' || raw.charAt(0) === '{') {
+            var parsed;
+            try {
+                parsed = JSON.parse(raw);
+            } catch (problem) {
+                error.textContent = 'JSON 형식이 맞지 않습니다: ' + problem.message;
+                error.classList.remove('hidden');
+                return;
+            }
+            var questions = Array.isArray(parsed) ? parsed : (parsed.questions || []);
+            if (!questions.length) {
+                error.textContent = '문항 목록이 비어 있습니다.';
+                error.classList.remove('hidden');
+                return;
+            }
+            body.questions = questions;
+        } else {
+            body.text = raw;
         }
         api('/api/user/quizzes/import', {
             method: 'POST',
-            body: JSON.stringify({
-                set_id: state.setId,
-                title: el('quiz-import-title-input').value.trim(),
-                book_title: el('quiz-import-book-input').value.trim(),
-                questions: questions
-            })
+            body: JSON.stringify(body)
         }).then(function (saved) {
             var dialog = el('quiz-import-dialog');
             if (dialog && dialog.close) dialog.close();
