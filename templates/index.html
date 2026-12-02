@@ -157,7 +157,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom Modern CSS -->
-    <link rel="stylesheet" href="/static/css/styles.css?v=20261201-payroll-lesson-type">
+    <link rel="stylesheet" href="/static/css/styles.css?v=20261202-quiz-guide">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
 <link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261202-quiz4">
@@ -2339,6 +2339,9 @@
                                 <p>미리 만들어 둔 문제지를 골라 수업에 씁니다. 같은 문제지를 여러 수업에서 반복해 쓸 수 있습니다.</p>
                             </div>
                             <div class="quiz-page-head-actions">
+                                <a class="btn btn-outline" id="btn-quiz-guide" href="/quiz-guide" target="_blank" rel="noopener">
+                                    <i class="fa-solid fa-book-open"></i> 초안 규칙
+                                </a>
                                 <button type="button" id="btn-quiz-ai" class="btn btn-outline staff-only hidden">
                                     <i class="fa-solid fa-wand-magic-sparkles"></i> AI에게 맡기기
                                 </button>
@@ -2606,6 +2609,7 @@
                     <div class="hint-item"><span class="badge badge-manager">Manager</span> 관리 선생님 (도서·학생·학습기록 등록/수정/삭제)</div>
                     <div class="hint-item"><span class="badge badge-teacher">Teacher</span> 선생님 (조회 및 본인 수업 기록 등록·수정·삭제)</div>
                 </div>
+                <p class="login-guide-link">AI로 문제지 초안을 만들 때는 <a href="/quiz-guide" target="_blank" rel="noopener">문제지 초안 규칙</a>을 함께 주세요.</p>
             </div>
         </div>
     </div>
@@ -3234,7 +3238,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261202-quiz5"></script>
+    <script src="/static/js/quiz_admin.js?v=20261202-quiz6"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

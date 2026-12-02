@@ -2264,6 +2264,19 @@ body {
     border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
+.login-guide-link {
+    margin: 0.9rem 0 0;
+    font-size: 0.78rem;
+    line-height: 1.6;
+    color: var(--text-dim);
+    text-align: center;
+}
+.login-guide-link a {
+    color: var(--primary);
+    text-decoration: none;
+}
+.login-guide-link a:hover { text-decoration: underline; }
+
 .login-hints {
     margin-top: 1.25rem;
     padding-top: 1rem;

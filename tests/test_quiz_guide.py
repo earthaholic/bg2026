@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """문제지 초안 규칙 공개 페이지와 텍스트 판을 확인한다."""
+import io
+import os
 import unittest
 
 from fastapi.testclient import TestClient
@@ -49,6 +51,18 @@ class QuizGuidePageTests(unittest.TestCase):
         sample = quiz_guide.sample_draft()
         self.assertIn('1. [객관식]', sample)
         self.assertIn('[순서]', sample)
+
+
+    def test_guide_is_linked_from_manual_and_login(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        manual = io.open(os.path.join(root, 'templates', 'teacher_manual.html'), encoding='utf-8').read()
+        self.assertIn('href="/quiz-guide"', manual)
+        self.assertIn('AI로 문제지 초안을 만들어요', manual)
+
+        page = io.open(os.path.join(root, 'templates', 'index.html'), encoding='utf-8').read()
+        self.assertIn('id="btn-quiz-guide" href="/quiz-guide"', page)
+        self.assertIn('login-guide-link', page)
+        self.assertIn('문제지 초안 규칙', page)
 
 
 if __name__ == '__main__':
