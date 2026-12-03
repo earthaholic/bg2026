@@ -73,6 +73,12 @@
         }
     }
 
+    function scrollTop() {
+        var main = root.querySelector('.quiz-main');
+        if (main) main.scrollTop = 0;
+        window.scrollTo(0, 0);
+    }
+
     function showError(message) {
         state.step = 'error';
         clear();
@@ -248,12 +254,12 @@
                 state.pickWord = null;
                 state.pickMatchLeft = null;
                 render();
-                window.scrollTo(0, 0);
+                scrollTop();
             }
         });
         foot.appendChild(next);
         root.appendChild(foot);
-        window.scrollTo(0, 0);
+        scrollTop();
     }
 
     function hintOf(question) {

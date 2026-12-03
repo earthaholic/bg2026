@@ -30,11 +30,13 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .quiz-app {
     max-width: 520px;
     margin: 0 auto;
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
     display: flex;
     flex-direction: column;
     background: var(--q-bg);
     padding-bottom: env(safe-area-inset-bottom);
+    overflow: hidden;
 }
 
 .quiz-loading { padding: 40vh 24px; text-align: center; color: var(--q-dim); font-size: 14px; }
@@ -48,14 +50,16 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .quiz-count { font-size: 11.5px; font-weight: 700; color: var(--q-dim); font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; }
 
 /* 본문 */
-.quiz-main { flex: 1; padding: 22px 20px 0; display: flex; flex-direction: column; min-height: 0; }
+.quiz-main { flex: 1; padding: 22px 20px 12px; display: flex; flex-direction: column; min-height: 0;
+    overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .quiz-kicker { font-size: 11.5px; font-weight: 700; color: var(--q-blue); margin-bottom: 8px; }
 .quiz-question { font-size: 21px; font-weight: 800; line-height: 1.42; letter-spacing: -.02em; margin: 0 0 8px; }
 .quiz-question em { font-style: normal; color: #1d4ed8; background: #eaf1ff; border-radius: 6px; padding: 0 3px; }
 .quiz-hint { font-size: 12.5px; color: #7c8798; margin: 0 0 18px; line-height: 1.5; }
 
 /* 하단 버튼 */
-.quiz-foot { padding: 14px 20px 26px; display: flex; gap: 10px; flex: none; }
+.quiz-foot { padding: 12px 20px calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 10px; flex: none;
+    background: var(--q-bg); box-shadow: 0 -8px 18px rgba(15, 23, 42, .06); }
 .quiz-btn { flex: 1; height: 56px; border-radius: 14px; background: var(--q-blue); color: #fff; font-size: 16px;
     font-weight: 800; letter-spacing: -.01em; box-shadow: 0 4px 0 var(--q-blue-dark); }
 .quiz-btn.prev { flex: none; width: 100px; background: #fff; color: #475569; border: 1.5px solid #dbe2ec;
@@ -139,8 +143,9 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
     margin-top: 14px; text-decoration: underline; text-underline-offset: 3px; }
 
 /* 완료 */
-.q-done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    text-align: center; padding: 0 26px; }
+.q-done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    text-align: center; padding: 28px 22px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain; }
 .q-done .mark { width: 78px; height: 78px; border-radius: 999px; background: #e7f7ee; display: grid;
     place-items: center; margin-bottom: 24px; }
 .q-done .mark i { width: 38px; height: 38px; background: #16a34a; border-radius: 999px; position: relative; }
