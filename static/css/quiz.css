@@ -94,10 +94,10 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
     border: 1.5px solid var(--q-line); color: #334155; }
 .q-word.used { color: #b6c0cd; text-decoration: line-through; background: #f1f4f9; border-color: #eef1f6; }
 .q-word.on { border-color: var(--q-blue); background: var(--q-blue-soft); color: #1d4ed8; }
-.q-sentence { background: #fff; border: 1.5px solid var(--q-line); border-radius: 13px; padding: 14px 15px;
-    font-size: 14px; line-height: 2.1; color: #334155; margin-bottom: 10px; }
-.q-blank { display: inline-flex; align-items: center; justify-content: center; min-width: 70px; height: 30px;
-    margin: 0 5px; border-radius: 8px; border: 1.5px dashed #c3cddb; background: #fafcff; font-size: 12.5px;
+.q-sentence { background: #fff; border: 1.5px solid var(--q-line); border-radius: 13px; padding: 16px 16px;
+    font-size: 17px; font-weight: 600; line-height: 2.05; color: #1f2937; margin-bottom: 10px; }
+.q-blank { display: inline-flex; align-items: center; justify-content: center; min-width: 78px; height: 32px;
+    margin: 0 5px; border-radius: 8px; border: 1.5px dashed #c3cddb; background: #fafcff; font-size: 14px;
     color: #1d4ed8; vertical-align: middle; font-weight: 700; }
 .q-blank.on { border-style: solid; border-color: var(--q-blue); background: var(--q-blue-soft); }
 .q-blank.empty { color: transparent; }

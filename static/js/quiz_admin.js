@@ -665,9 +665,18 @@
     function renderPreview(question) {
         var type = question.type;
         var prompt = question.prompt || '문제를 입력하면 여기에 보입니다.';
-        if (type === 'blank') prompt = prompt.replace(/___/g, ' 빈칸 ');
         el('quiz-preview-kicker').textContent = (question.type_label || '') + ' · 미리보기';
-        el('quiz-preview-prompt').textContent = prompt;
+        var promptBox = el('quiz-preview-prompt');
+        promptBox.innerHTML = '';
+        if (type === 'blank') {
+            // 적은 ___ 자리는 빈 줄로 보여 준다. 글자로 바꾸지 않는다.
+            String(prompt).split('___').forEach(function (part, index, parts) {
+                promptBox.appendChild(make('span', null, part));
+                if (index < parts.length - 1) promptBox.appendChild(make('span', 'quiz-phone-blank'));
+            });
+        } else {
+            promptBox.textContent = prompt;
+        }
         var box = el('quiz-preview-options');
         box.innerHTML = '';
         if (type === 'choice') {

@@ -206,3 +206,6 @@
 .quiz-book-row.active { border-color: var(--primary); background: var(--bg-selection); }
 .quiz-book-row b { font-size: .8rem; color: var(--text-main); }
 .quiz-book-row span { font-size: .7rem; color: var(--text-dim); }
+
+.quiz-phone-blank { display: inline-block; min-width: 52px; height: 1.05em; margin: 0 4px;
+    border-bottom: 2px solid #2563eb; vertical-align: -0.15em; }

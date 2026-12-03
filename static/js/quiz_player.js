@@ -216,10 +216,10 @@
         var main = make('div', 'quiz-main');
         main.appendChild(make('div', 'quiz-kicker',
             (state.preview ? '테스트 모드 · ' : '') + question.type_label));
-        var promptText = question.type === 'blank'
-            ? String(question.prompt || '').replace(/___/g, ' 빈칸 ')
-            : question.prompt;
-        main.appendChild(make('div', 'quiz-question', promptText));
+        // 빈칸 문항은 아래 문장 카드가 문제 자체이므로 위에 같은 문장을 또 두지 않는다.
+        if (question.type !== 'blank') {
+            main.appendChild(make('div', 'quiz-question', question.prompt));
+        }
         main.appendChild(make('p', 'quiz-hint', hintOf(question)));
 
         if (question.type === 'choice') main.appendChild(renderChoice(question));
