@@ -715,7 +715,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Role Helpers
     const ROLE_LABELS = { admin: '사이트 관리자', subadmin: '부관리자', manager: '관리 선생님', teacher: '선생님' };
-    const STAFF_ONLY_VIEWS = ['studylog-reg', 'student-reg', 'book-reg', 'class-reg', 'class-rate-settings', 'tuition-collection', 'tuition-payment', 'tuition-payment-search', 'tuition-fee-settings', 'book-material-review', 'book-material-rates', 'consultation-rate-settings', 'utilities', 'audit-log', 'payroll-summary'];
+    const STAFF_ONLY_VIEWS = ['studylog-reg', 'student-reg', 'book-reg', 'class-rate-settings', 'tuition-collection', 'tuition-payment', 'tuition-payment-search', 'tuition-fee-settings', 'book-material-review', 'book-material-rates', 'consultation-rate-settings', 'utilities', 'audit-log', 'payroll-summary'];
     const ADMIN_ONLY_VIEWS = ['data-view', 'sql-console', 'user-manage', 'activity-log'];
 
     function isAdmin() {
@@ -6431,12 +6431,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 apiFetch('/api/user/payroll/categories')
             ]);
             const teacherSelect = document.getElementById('class-teacher');
-            let thtml = '<option value="">-- 담당 선생님 선택 --</option>';
-            (tData.teachers || []).forEach(t => {
-                const roleLabel = ROLE_LABELS[t.role] || '선생님';
-                thtml += `<option value="${escapeHtml(t.username)}">${escapeHtml(userName(t.username))} (${roleLabel})</option>`;
-            });
-            teacherSelect.innerHTML = thtml;
+            const regSubtitle = document.getElementById('class-reg-subtitle');
+            if (isStaff()) {
+                let thtml = '<option value="">-- 담당 선생님 선택 --</option>';
+                (tData.teachers || []).forEach(t => {
+                    const roleLabel = ROLE_LABELS[t.role] || '선생님';
+                    thtml += `<option value="${escapeHtml(t.username)}">${escapeHtml(userName(t.username))} (${roleLabel})</option>`;
+                });
+                teacherSelect.innerHTML = thtml;
+                if (regSubtitle) regSubtitle.textContent = '담당 선생님, 요일·시간, 수강 학생을 지정하여 수업을 등록합니다. 학생은 정규 수업과 특강에 각각 1개씩만 등록할 수 있습니다.';
+            } else {
+                // 일반 선생님은 본인을 담당 선생님으로 하는 수업만 만들 수 있다.
+                teacherSelect.innerHTML = `<option value="${escapeHtml(currentUser.username)}" selected>${escapeHtml(userName(currentUser.username))}</option>`;
+                if (regSubtitle) regSubtitle.textContent = '내 수업으로 등록됩니다. 요일·시간과 수강 학생을 지정해 주세요. 학생은 정규 수업과 특강에 각각 1개씩만 등록할 수 있습니다.';
+            }
             const categorySelect = document.getElementById('class-category');
             categorySelect.innerHTML = '<option value="">-- 카테고리 선택 --</option>' + (cData.categories || []).map(c => `<option value="${c.Id}">${escapeHtml(c.Name)}</option>`).join('');
             classAllStudentsCache = sData.students || [];
@@ -7071,13 +7079,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const students = data.students || [];
             currentDetailClass = cls;
 
-            if (isStaff()) {
+            // 담당 선생님 본인도 자기 수업명·요일·학생을 고치고 수업을 정리할 수 있다.
+            const canManageClass = isStaff() || (cls.TeacherUsername || '') === currentUser.username;
+            if (canManageClass) {
+                const endedButton = isStaff()
+                    ? `<button id="btn-modal-toggle-class-ended" class="btn btn-sm btn-outline">${cls.IsEnded ? '<i class="fa-solid fa-rotate-left"></i> 수업 재개' : '<i class="fa-solid fa-circle-check"></i> 종강 처리'}</button>`
+                    : '';
                 modalClassDetailActions.innerHTML = `
-                    <button id="btn-modal-toggle-class-ended" class="btn btn-sm btn-outline">${cls.IsEnded ? '<i class="fa-solid fa-rotate-left"></i> 수업 재개' : '<i class="fa-solid fa-circle-check"></i> 종강 처리'}</button>
+                    ${endedButton}
                     <button id="btn-modal-edit-class" class="btn btn-sm btn-primary"><i class="fa-solid fa-pen-to-square"></i> 수정</button>
                     <button id="btn-modal-delete-class" class="btn btn-sm btn-danger"><i class="fa-solid fa-trash-can"></i> 수업 삭제</button>
                 `;
-                document.getElementById('btn-modal-toggle-class-ended').addEventListener('click', async (event) => {
+                if (isStaff()) document.getElementById('btn-modal-toggle-class-ended').addEventListener('click', async (event) => {
                     const button = event.currentTarget;
                     if (button.disabled) return;
                     button.disabled = true;
@@ -7387,9 +7400,11 @@ document.addEventListener('DOMContentLoaded', () => {
             classEditSelectedStudentIds = new Set(checkedIds);
             classEditStudentSpecialIds = new Set(specialIds);
 
-            const teacherOpts = '<option value="">-- 담당 선생님 선택 --</option>' + teacherOptionsHtml(tData.teachers || [], {
-                currentUsername: cls.TeacherUsername || '', includeRoles: true
-            });
+            const teacherOpts = isStaff()
+                ? '<option value="">-- 담당 선생님 선택 --</option>' + teacherOptionsHtml(tData.teachers || [], {
+                    currentUsername: cls.TeacherUsername || '', includeRoles: true
+                })
+                : `<option value="${escapeHtml(currentUser.username)}" selected>${escapeHtml(userName(currentUser.username))}</option>`;
             const dayOpts = ['월', '화', '수', '목', '금', '토', '일'].map(d =>
                 `<option value="${d}" ${cls.DayOfWeek === d ? 'selected' : ''}>${DAY_LABELS[d]}</option>`
             ).join('');

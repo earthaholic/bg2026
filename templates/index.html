@@ -157,7 +157,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom Modern CSS -->
-    <link rel="stylesheet" href="/static/css/styles.css?v=20261204-payroll-copy-reopen">
+    <link rel="stylesheet" href="/static/css/styles.css?v=20261204-teacher-class-manage">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
 <link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261203-quiz9">
@@ -219,6 +219,10 @@
                         <i class="fa-solid fa-chalkboard-user nav-icon"></i>
                         <span>수업 목록 & 상세</span>
                     </div>
+                        <div class="menu-nav-item" data-view="class-reg">
+                        <i class="fa-solid fa-calendar-plus nav-icon"></i>
+                        <span>새 수업 등록</span>
+                    </div>
                         <div class="menu-nav-item" data-view="class-studylog-reg">
                         <i class="fa-solid fa-users-viewfinder nav-icon"></i>
                         <span>학습 이력 일괄 등록</span>
@@ -264,10 +268,6 @@
                         <div class="menu-nav-item staff-only hidden" data-view="studylog-reg">
                         <i class="fa-solid fa-square-plus nav-icon"></i>
                         <span>새 학습 기록 등록</span>
-                    </div>
-                        <div class="menu-nav-item staff-only hidden" data-view="class-reg">
-                        <i class="fa-solid fa-calendar-plus nav-icon"></i>
-                        <span>새 수업 등록</span>
                     </div>
                         <div class="menu-nav-item staff-only hidden" data-view="student-reg">
                         <i class="fa-solid fa-user-plus nav-icon"></i>
@@ -1936,7 +1936,7 @@
                     </div>
                 </section>
 
-                <!-- View 9: 새 수업 등록 (관리 선생님 이상) -->
+                <!-- View 9: 새 수업 등록 (일반 선생님은 본인 수업만 등록) -->
                 <section id="view-class-reg" class="workspace-view">
                     <div class="book-reg-layout">
                         <!-- Left: Class Registration Form -->
@@ -1944,7 +1944,7 @@
                             <div class="card-header-styled">
                                 <div>
                                     <h2><i class="fa-solid fa-calendar-plus"></i> 꿈꾸는봄결 새 수업 등록</h2>
-                                    <p class="subtitle">담당 선생님, 요일·시간, 수강 학생을 지정하여 수업을 등록합니다. 학생은 정규 수업과 특강에 각각 1개씩만 등록할 수 있습니다.</p>
+                                    <p id="class-reg-subtitle" class="subtitle">담당 선생님, 요일·시간, 수강 학생을 지정하여 수업을 등록합니다. 학생은 정규 수업과 특강에 각각 1개씩만 등록할 수 있습니다.</p>
                                 </div>
                             </div>
 
@@ -3267,7 +3267,7 @@
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>
     <script src="/static/js/mcp_connection.js?v=20261026-mcp-dedicated-token"></script>
-    <script src="/static/js/app.js?v=20261204-payroll-copy-reopen"></script>
+    <script src="/static/js/app.js?v=20261204-teacher-class-manage"></script>
     <script src="/static/js/dialog_escape.js?v=20261018-escape-close"></script>
     <script src="/static/js/mobile.js?v=20261102-mobile11"></script>
 </body>

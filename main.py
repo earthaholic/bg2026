@@ -2959,7 +2959,7 @@ def user_save_monthly_report(payload: MonthlyReportSavePayload, current_user: Di
 
 # --- 수업(Classes) 관리 APIs ---
 # 조회: 모든 로그인 사용자 (선생님은 본인 수업만)
-# 등록/수정/삭제: 관리 선생님(manager) 이상 / 일괄 학습 이력 등록: staff + 본인 수업 선생님
+# 등록/수정/삭제: staff 전체 + 일반 선생님은 본인이 담당한 수업만 / 일괄 학습 이력 등록: staff + 본인 수업 선생님
 
 DAY_OF_WEEK_VALUES = ['월', '화', '수', '목', '금', '토', '일']
 
@@ -3235,8 +3235,11 @@ def user_delete_class_planned_book(class_id: int, planned_id: int,
 @app.post("/api/user/classes")
 def user_register_class(
     payload: ClassRequest,
-    current_user: Dict[str, Any] = Depends(get_current_staff)
+    current_user: Dict[str, Any] = Depends(get_current_user)
 ):
+    # 일반 선생님은 본인을 담당 선생님으로 하는 수업만 만들 수 있다.
+    if current_user["role"] == "teacher":
+        payload.TeacherUsername = current_user["username"]
     _validate_class_payload(payload)
     try:
         validate_class_student_assignments(None, _class_student_items(payload))
@@ -3263,10 +3266,16 @@ def user_register_class(
 def user_update_class(
     class_id: int,
     payload: ClassRequest,
-    current_user: Dict[str, Any] = Depends(get_current_staff)
+    current_user: Dict[str, Any] = Depends(get_current_user)
 ):
-    if not get_class_by_id(class_id):
+    class_row = get_class_by_id(class_id)
+    if not class_row:
         raise HTTPException(status_code=404, detail="해당 수업을 찾을 수 없습니다.")
+    # 일반 선생님은 본인이 담당한 수업만 수정하고, 담당 선생님은 본인으로 유지한다.
+    if current_user["role"] == "teacher":
+        if (class_row.get("TeacherUsername") or "") != current_user["username"]:
+            raise HTTPException(status_code=403, detail="본인이 담당한 수업만 수정할 수 있습니다.")
+        payload.TeacherUsername = current_user["username"]
     _validate_class_payload(payload)
     try:
         validate_class_student_assignments(class_id, _class_student_items(payload))
@@ -3385,10 +3394,14 @@ def user_update_class_ended(
 @app.delete("/api/user/classes/{class_id}")
 def user_delete_class(
     class_id: int,
-    current_user: Dict[str, Any] = Depends(get_current_staff)
+    current_user: Dict[str, Any] = Depends(get_current_user)
 ):
-    if not get_class_by_id(class_id):
+    class_row = get_class_by_id(class_id)
+    if not class_row:
         raise HTTPException(status_code=404, detail="해당 수업을 찾을 수 없습니다.")
+    # 일반 선생님은 본인이 담당한 수업만 삭제할 수 있다.
+    if current_user["role"] == "teacher" and (class_row.get("TeacherUsername") or "") != current_user["username"]:
+        raise HTTPException(status_code=403, detail="본인이 담당한 수업만 삭제할 수 있습니다.")
     try:
         old_snapshot = get_record_snapshot("Classes", class_id)
         delete_class(class_id)
