@@ -10160,9 +10160,64 @@ document.addEventListener('DOMContentLoaded', () => {
     let payrollSummaryTarget = null;
     let payrollSummaryRequest = 0;
     let payrollSummaryBound = false;
+    let payrollSummaryData = null;
 
     function payrollSummaryWon(value) {
         return `${Number(value || 0).toLocaleString()}원`;
+    }
+
+    function payrollSummaryMonthLabel(month) {
+        return `${Number(String(month).slice(5, 7))}월`;
+    }
+
+    // 화면에 보이는 이름 순서를 복사문에도 그대로 쓴다.
+    function payrollSummarySortedRows(data) {
+        return ((data && data.teachers) || []).slice().sort((a, b) =>
+            String(userName(a.username)).localeCompare(String(userName(b.username)), 'ko', { numeric: true })
+            || String(a.username).localeCompare(String(b.username)));
+    }
+
+    // 첨부한 문자 형식처럼 `이름 금액`만 한 줄에 하나씩 만들고, 그 달 기록이 없는 선생님은 뺀다.
+    function payrollSummaryMonthText(data, month) {
+        return payrollSummarySortedRows(data)
+            .map(row => ({ row, cell: (row.cells || []).find(cell => cell.month === month) }))
+            .filter(item => item.cell && item.cell.has_activity)
+            .map(item => `${userName(item.row.username)} ${payrollSummaryWon(item.cell.total)}`)
+            .join('\n');
+    }
+
+    async function writePayrollSummaryClipboard(text, button) {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return;
+        }
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.className = 'book-clipboard-buffer';
+        document.body.appendChild(textarea);
+        try {
+            textarea.select();
+            if (!document.execCommand('copy')) throw new Error('복사 실패');
+        } finally {
+            textarea.remove();
+            button?.focus();
+        }
+    }
+
+    async function copyPayrollSummaryMonth(month, button) {
+        const feedback = createActionFeedback(button);
+        const label = payrollSummaryMonthLabel(month);
+        const text = payrollSummaryMonthText(payrollSummaryData, month);
+        if (!text) {
+            feedback.show(`${label}에 복사할 정산 내역이 없습니다.`, 'warning');
+            return;
+        }
+        try {
+            await writePayrollSummaryClipboard(text, button);
+            feedback.show(`${label} 정산 ${text.split('\n').length}명 금액을 복사했습니다.`, 'success');
+        } catch (err) {
+            feedback.show('복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해 주세요.', 'error');
+        }
     }
 
     function payrollSummaryCellTitle(cell) {
@@ -10198,12 +10253,27 @@ document.addEventListener('DOMContentLoaded', () => {
         select.value = String(data.year);
     }
 
+    // 월 머리글에 그 달 금액만 복사하는 버튼을 붙인다.
+    function renderPayrollSummaryMonthHeaders(data) {
+        const months = (data.months && data.months.length === 12)
+            ? data.months
+            : Array.from({ length: 12 }, (_, index) => `${data.year}-${String(index + 1).padStart(2, '0')}`);
+        months.forEach((month, index) => {
+            const header = document.getElementById(`payroll-summary-month-${index + 1}`);
+            if (!header) return;
+            const label = payrollSummaryMonthLabel(month);
+            const hint = `${label} 정산 내용 복사`;
+            header.innerHTML = `<span>${escapeHtml(label)}</span>`
+                + `<button type="button" class="payroll-summary-month-copy" data-month="${escapeHtml(month)}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}"><i class="fa-regular fa-copy" aria-hidden="true"></i></button>`;
+        });
+    }
+
     function renderPayrollSummary(data) {
+        payrollSummaryData = data;
         const body = document.getElementById('payroll-summary-body');
         const foot = document.getElementById('payroll-summary-foot');
-        const rows = (data.teachers || []).slice().sort((a, b) =>
-            String(userName(a.username)).localeCompare(String(userName(b.username)), 'ko', { numeric: true })
-            || String(a.username).localeCompare(String(b.username)));
+        const rows = payrollSummarySortedRows(data);
+        renderPayrollSummaryMonthHeaders(data);
         if (!rows.length) {
             body.innerHTML = `<tr><td colspan="14" class="empty-state">${escapeHtml(String(data.year))}년에 정산할 내역이 없습니다.</td></tr>`;
             foot.innerHTML = '';
@@ -10244,6 +10314,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 payrollSummaryTarget = { teacher: button.dataset.teacher || '', month: button.dataset.month || '' };
                 switchView('teacher-payroll');
             });
+            // 머리글은 다시 그려지지 않으므로 월별 복사 버튼 처리를 한 번만 묶어 둔다.
+            for (let index = 1; index <= 12; index++) {
+                document.getElementById(`payroll-summary-month-${index}`)?.addEventListener('click', event => {
+                    const button = event.target.closest('.payroll-summary-month-copy');
+                    if (button) copyPayrollSummaryMonth(button.dataset.month || '', button);
+                });
+            }
         }
         await loadPayrollSummary();
     }

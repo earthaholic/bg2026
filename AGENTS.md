@@ -421,4 +421,6 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 
 ## 정산 종합 조회의 표시 대상
 - `/api/user/payroll/summary`는 선생님 행에서 선택 목록 숨김 계정(`hidden_from_teacher_options=1`)과 정산 제외 계정(`excluded_from_payroll=1`)을 빼고, 월 합계·연간 합계도 그 금액을 넣지 않는다. 화면은 `omitted_count`·`omitted_total`로 `숨김·정산 제외 선생님 N명은 표시하지 않습니다 (금액 합계 제외)`를 안내해 조용히 사라지지 않게 한다.
+- 표 머리글의 월 이름 옆 복사 버튼은 그 달 금액만 `이름 금액` 형식으로 한 줄씩 복사한다(문자로 보내는 형식). 화면에 보이는 이름 순서를 그대로 쓰고, 그 달 기록이 없는 선생님은 빼며 머리말·합계 줄은 넣지 않는다.
+- 복사문은 `payrollSummaryMonthText()`가 만들고 `navigator.clipboard`를 쓸 수 없으면 textarea 대체 경로를 쓴다. 결과는 화면 가운데 확인 창으로 알린다.
 - 검증: `tests/test_payroll_summary.py`, `node --test tests/test_payroll_summary_ui.js`.

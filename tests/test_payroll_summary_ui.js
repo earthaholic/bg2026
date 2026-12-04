@@ -105,6 +105,42 @@ test('숨김·정산 제외 선생님은 목록에서 빠지고 안내 문구를
         omitted_count: 0, omitted_total: 0 });
     assert.equal(elements['payroll-summary-count'].innerHTML.includes('숨김'), false);
 });
+test('월별 복사 문구는 이름과 금액만 한 줄씩 만든다', () => {
+    const { context } = setup();
+    assert.equal(context.payrollSummaryMonthText(data, '2026-02'), '이두리 10,000원');
+    assert.equal(context.payrollSummaryMonthText(data, '2026-03'), '김하나 47,000원');
+    assert.equal(context.payrollSummaryMonthText(data, '2026-05'), '');
+    const both = { ...data, teachers: [
+        { ...teachers[1], cells: months({ '2026-04': cell('2026-04', { lessons: 5000, lesson_sessions: 1 }) }) },
+        { ...teachers[0], cells: months({ '2026-04': cell('2026-04', { lessons: 10000, lesson_sessions: 1 }) }) },
+    ] };
+    assert.equal(context.payrollSummaryMonthText(both, '2026-04'), '김하나 5,000원\n이두리 10,000원');
+});
+
+test('월 머리글마다 그 달 복사 버튼을 붙인다', () => {
+    const { context, elements } = setup();
+    context.renderPayrollSummary(data);
+    assert.match(elements['payroll-summary-month-1'].innerHTML, /data-month="2026-01"/);
+    assert.match(elements['payroll-summary-month-1'].innerHTML, /1월 정산 내용 복사/);
+    assert.match(elements['payroll-summary-month-1'].innerHTML, /payroll-summary-month-copy/);
+    assert.match(elements['payroll-summary-month-12'].innerHTML, /data-month="2026-12"/);
+});
+
+test('월 복사는 그 달 금액을 클립보드에 넣고 결과를 알린다', async () => {
+    const { context } = setup();
+    const copied = [];
+    const shown = [];
+    context.navigator = { clipboard: { writeText: async text => copied.push(text) } };
+    context.window = { isSecureContext: true };
+    context.createActionFeedback = () => ({ show: (message, type) => shown.push([message, type]) });
+    context.renderPayrollSummary(data);
+    await context.copyPayrollSummaryMonth('2026-02', null);
+    assert.deepEqual(copied, ['이두리 10,000원']);
+    assert.deepEqual(shown, [['2월 정산 1명 금액을 복사했습니다.', 'success']]);
+    await context.copyPayrollSummaryMonth('2026-05', null);
+    assert.equal(copied.length, 1);
+    assert.deepEqual(shown[1], ['5월에 복사할 정산 내역이 없습니다.', 'warning']);
+});
 test('칸 안내는 수업·상담·추가 청구·자료 제작비와 마감 상태를 보여 준다', () => {
     const { context } = setup();
     const title = context.payrollSummaryCellTitle(teachers[1].cells[2]);

@@ -4880,6 +4880,36 @@ body {
     font-size: .78rem;
 }
 
+#view-payroll-summary .payroll-summary-table thead th .payroll-summary-month-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: .2rem;
+    padding: .15rem .25rem;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: .7rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+#view-payroll-summary .payroll-summary-table thead th .payroll-summary-month-copy:hover,
+#view-payroll-summary .payroll-summary-table thead th .payroll-summary-month-copy:focus-visible {
+    background: var(--bg-card-hover);
+    color: var(--primary);
+    outline: none;
+}
+
+/* 휴대폰에서는 손가락으로 누를 수 있게 누르는 범위를 넓힌다. */
+@media (max-width: 600px) {
+    #view-payroll-summary .payroll-summary-table thead th .payroll-summary-month-copy {
+        padding: .3rem .35rem;
+        font-size: .78rem;
+    }
+}
+
 #view-payroll-summary .payroll-summary-cell-button .payroll-summary-unset {
     color: #f59e0b;
     font-size: .7rem;

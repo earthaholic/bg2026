@@ -1228,7 +1228,7 @@
                                 <button id="btn-load-payroll-summary" class="btn btn-primary"><i class="fa-solid fa-magnifying-glass"></i> 조회</button>
                             </div>
                             <div id="payroll-summary-total" class="payroll-summary-card" role="status" aria-live="polite"><span>연도를 선택해 조회하세요.</span></div>
-                            <p class="text-muted">금액 칸을 선택하면 해당 선생님·월의 월급 정산 화면으로 이동합니다. 자물쇠 표시는 마감이 끝난 달이고, 마감된 달은 마감 시점 금액으로 표시합니다. 단가가 설정되지 않은 수업은 합계에 반영하지 않고 따로 안내합니다.</p>
+                            <p class="text-muted">금액 칸을 선택하면 해당 선생님·월의 월급 정산 화면으로 이동합니다. 월 이름 옆 복사 버튼을 누르면 그 달 선생님별 금액만 문자로 복사됩니다. 자물쇠 표시는 마감이 끝난 달이고, 마감된 달은 마감 시점 금액으로 표시합니다. 단가가 설정되지 않은 수업은 합계에 반영하지 않고 따로 안내합니다.</p>
                         </div>
                         <div class="results-bar"><div id="payroll-summary-caption">정산 내역을 불러오는 중입니다.</div><span id="payroll-summary-count"></span></div>
                         <div class="card table-card">
@@ -1236,18 +1236,18 @@
                                 <table class="modern-table payroll-summary-table">
                                     <thead><tr>
                                         <th data-sortable="false">선생님</th>
-                                        <th data-sortable="false">1월</th>
-                                        <th data-sortable="false">2월</th>
-                                        <th data-sortable="false">3월</th>
-                                        <th data-sortable="false">4월</th>
-                                        <th data-sortable="false">5월</th>
-                                        <th data-sortable="false">6월</th>
-                                        <th data-sortable="false">7월</th>
-                                        <th data-sortable="false">8월</th>
-                                        <th data-sortable="false">9월</th>
-                                        <th data-sortable="false">10월</th>
-                                        <th data-sortable="false">11월</th>
-                                        <th data-sortable="false">12월</th>
+                                        <th id="payroll-summary-month-1" data-sortable="false">1월</th>
+                                        <th id="payroll-summary-month-2" data-sortable="false">2월</th>
+                                        <th id="payroll-summary-month-3" data-sortable="false">3월</th>
+                                        <th id="payroll-summary-month-4" data-sortable="false">4월</th>
+                                        <th id="payroll-summary-month-5" data-sortable="false">5월</th>
+                                        <th id="payroll-summary-month-6" data-sortable="false">6월</th>
+                                        <th id="payroll-summary-month-7" data-sortable="false">7월</th>
+                                        <th id="payroll-summary-month-8" data-sortable="false">8월</th>
+                                        <th id="payroll-summary-month-9" data-sortable="false">9월</th>
+                                        <th id="payroll-summary-month-10" data-sortable="false">10월</th>
+                                        <th id="payroll-summary-month-11" data-sortable="false">11월</th>
+                                        <th id="payroll-summary-month-12" data-sortable="false">12월</th>
                                         <th data-sortable="false">연간 합계</th>
                                     </tr></thead>
                                     <tbody id="payroll-summary-body"><tr><td colspan="14" class="empty-state">정산 내역을 불러오는 중입니다.</td></tr></tbody>
