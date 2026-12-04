@@ -59,7 +59,7 @@ class TeacherManualTests(unittest.TestCase):
             self.assertIn(text, self.html)
 
     def test_latest_version_guidance(self):
-        for text in ["버전 2.4", "2026년 12월 1일", "Esc 키", "기존 행의 상대 순서",
+        for text in ["버전 2.5", "2026년 12월 4일", "Esc 키", "기존 행의 상대 순서", "관리 선생님 이상이 마감을 해제하면 다시 등록할 수 있습니다",
                      "현재 본인 담당 수업에 배정된 학생", "상담 기록 추가", "본인으로 고정",
                      "저장한 상담의 수정·삭제는 관리 선생님에게 요청", "단가 미설정",
                      "오늘(한국 시간)까지만", "오늘 이후 날짜는 선택할 수 없습니다"]:

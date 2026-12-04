@@ -157,7 +157,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom Modern CSS -->
-    <link rel="stylesheet" href="/static/css/styles.css?v=20261202-quiz-guide">
+    <link rel="stylesheet" href="/static/css/styles.css?v=20261204-payroll-copy-reopen">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
 <link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261203-quiz9">
@@ -1165,7 +1165,7 @@
                         <div class="card search-filter-card payroll-filter-card">
                             <div class="payroll-filter-heading">
                                 <div><h2><i class="fa-solid fa-money-check-dollar"></i> 월급 정산</h2><p>수업별로 보존한 종류·단가로 계산합니다. 기존 기록의 ‘도입 시점 기준 보존’은 과거 기준을 복원한 값이 아닙니다.</p></div>
-                                <div class="payroll-filter-actions"><button id="btn-close-payroll" class="btn btn-danger hidden">선택 선생님 정산 마감</button></div>
+                                <div class="payroll-filter-actions"><button id="btn-reopen-payroll" class="btn btn-outline hidden">선택 선생님 마감 해제</button><button id="btn-close-payroll" class="btn btn-danger hidden">선택 선생님 정산 마감</button></div>
                             </div>
                             <div class="payroll-filter-fields">
                                 <div class="form-group"><label for="payroll-month">정산월</label><input id="payroll-month" class="form-control" type="month"></div>
@@ -1199,7 +1199,7 @@
                         </div>
                         <div id="payroll-claim-list-card" class="card table-card hidden"><div class="table-card-header"><h2><i class="fa-solid fa-receipt"></i> 추가 청구</h2></div><div class="table-responsive"><table class="modern-table"><thead><tr><th>선생님</th><th>청구일</th><th>항목</th><th>사유</th><th>금액</th><th>관리</th></tr></thead><tbody id="payroll-claims-body"></tbody></table></div></div>
                         <div id="payroll-claim-card" class="card form-card">
-                            <div class="card-header-styled"><div><h3 id="payroll-claim-form-title"><i class="fa-solid fa-circle-plus"></i> 추가 청구 등록</h3><p class="subtitle">등록한 금액은 선택한 정산월에 즉시 포함됩니다.</p></div></div>
+                            <div class="card-header-styled"><div><h3 id="payroll-claim-form-title"><i class="fa-solid fa-circle-plus"></i> 추가 청구 등록</h3><p id="payroll-claim-subtitle" class="subtitle">등록한 금액은 선택한 정산월에 즉시 포함됩니다.</p></div></div>
                             <form id="form-payroll-claim" class="book-form">
                                 <input id="payroll-claim-id" type="hidden">
                                 <div class="form-section">
@@ -1210,6 +1210,7 @@
                                         <div class="form-group"><label for="payroll-claim-description">사유</label><input id="payroll-claim-description" class="form-control"></div>
                                     </div>
                                 </div>
+                                <p id="payroll-claim-locked-note" class="text-muted hidden">이 달 정산은 마감되어 추가 청구를 등록할 수 없습니다. 관리 선생님 이상이 마감을 해제하면 다시 등록할 수 있습니다.</p>
                                 <div class="form-submit-actions"><button id="btn-cancel-payroll-claim-edit" class="btn btn-outline hidden" type="button">수정 취소</button><button id="btn-submit-payroll-claim" class="btn btn-success" type="submit"><i class="fa-solid fa-plus"></i> 청구 등록</button></div>
                             </form>
                         </div>
@@ -3266,7 +3267,7 @@
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>
     <script src="/static/js/mcp_connection.js?v=20261026-mcp-dedicated-token"></script>
-    <script src="/static/js/app.js?v=20261201-staff-studylog-reg"></script>
+    <script src="/static/js/app.js?v=20261204-payroll-copy-reopen"></script>
     <script src="/static/js/dialog_escape.js?v=20261018-escape-close"></script>
     <script src="/static/js/mobile.js?v=20261102-mobile11"></script>
 </body>

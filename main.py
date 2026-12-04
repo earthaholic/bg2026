@@ -5066,11 +5066,21 @@ def create_payroll_claim(payload: PayrollClaimRequest, current_user: Dict[str, A
     try:
         if conn.execute('SELECT 1 FROM "TeacherPayrollClosures" WHERE "PayrollMonth"=? AND "TeacherUsername"=?',(payload.PayrollMonth,teacher_username)).fetchone():
             raise HTTPException(status_code=400, detail="마감된 정산월에는 청구할 수 없습니다.")
-        conn.execute('''INSERT INTO "TeacherPayrollClaims"
+        values = {"PayrollMonth": payload.PayrollMonth, "TeacherUsername": teacher_username,
+                  "ClaimDate": payload.ClaimDate, "ItemName": payload.ItemName.strip(),
+                  "Amount": payload.Amount, "Description": (payload.Description or '').strip()}
+        cursor = conn.execute('''INSERT INTO "TeacherPayrollClaims"
                         ("PayrollMonth","TeacherUsername","ClaimDate","ItemName","Amount","Description")
                         VALUES(?,?,?,?,?,?)''',
-                     (payload.PayrollMonth,teacher_username,payload.ClaimDate,payload.ItemName.strip(),payload.Amount,(payload.Description or '').strip()))
+                     (values["PayrollMonth"], values["TeacherUsername"], values["ClaimDate"],
+                      values["ItemName"], values["Amount"], values["Description"]))
+        write_audit_log("TeacherPayrollClaims", cursor.lastrowid, "INSERT", None,
+                        dict(values, Id=cursor.lastrowid), None,
+                        current_user["username"], current_user["role"], connection=conn)
         conn.commit(); return {"status":"success","message":"추가 청구를 등록하고 정산에 반영했습니다."}
+    except Exception:
+        conn.rollback()
+        raise
     finally: conn.close()
 
 def _get_manageable_payroll_claim(conn, claim_id: int, current_user: Dict[str, Any]):
@@ -5100,8 +5110,16 @@ def update_payroll_claim(claim_id: int, payload: PayrollClaimRequest, current_us
                         SET "PayrollMonth"=?, "ClaimDate"=?, "ItemName"=?, "Amount"=?, "Description"=? WHERE "Id"=?''',
                      (payload.PayrollMonth, payload.ClaimDate, payload.ItemName.strip(), payload.Amount,
                       (payload.Description or '').strip(), claim_id))
+        write_audit_log("TeacherPayrollClaims", claim_id, "UPDATE", dict(claim),
+                        dict(claim, PayrollMonth=payload.PayrollMonth, ClaimDate=payload.ClaimDate,
+                             ItemName=payload.ItemName.strip(), Amount=payload.Amount,
+                             Description=(payload.Description or '').strip()),
+                        None, current_user["username"], current_user["role"], connection=conn)
         conn.commit()
         return {"status":"success", "message":"추가 청구를 수정하고 정산에 반영했습니다."}
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -5114,8 +5132,13 @@ def delete_payroll_claim(claim_id: int, current_user: Dict[str, Any] = Depends(g
                         (claim["PayrollMonth"], claim["TeacherUsername"])).fetchone():
             raise HTTPException(status_code=400, detail="마감된 정산월의 추가 청구는 삭제할 수 없습니다.")
         conn.execute('DELETE FROM "TeacherPayrollClaims" WHERE "Id"=?', (claim_id,))
+        write_audit_log("TeacherPayrollClaims", claim_id, "DELETE", dict(claim), None, None,
+                        current_user["username"], current_user["role"], connection=conn)
         conn.commit()
         return {"status":"success", "message":"추가 청구를 삭제하고 정산에서 제외했습니다."}
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -5134,6 +5157,46 @@ def close_payroll(month: str, teacher_username: str = Query(...), current_user: 
         for r in rows: conn.execute('INSERT INTO "TeacherPayrollLines"("PayrollMonth","StudyLogId","TeacherUsername","UnitAmount","Amount","Reason","SessionKey") VALUES(?,?,?,?,?,?,?)',(month,r['StudyLogId'],r['TeacherUsername'],r['UnitAmount'],r['Amount'],r['Reason'],r.get('SessionKey', '')))
         conn.execute('INSERT INTO "TeacherPayrollClosures"("PayrollMonth","TeacherUsername","ClosedBy") VALUES(?,?,?)',(month,teacher_username,current_user['username'])); conn.commit()
         return {"status":"success","message":f"{month} 급여 정산을 마감했습니다."}
+    except Exception:
+        conn.rollback()
+        raise
+    finally: conn.close()
+
+@app.post("/api/user/payroll/{month}/reopen")
+def reopen_payroll(month: str, teacher_username: str = Query(...), current_user: Dict[str, Any] = Depends(get_current_staff)):
+    """관리 선생님 이상이 마감한 정산을 다시 연다.
+
+    마감 때 확정 저장한 수업·상담 금액은 삭제하고 현재 단가 기준으로 다시 계산한다.
+    삭제한 확정 금액은 감사 이력에 남겨 무엇을 풀었는지 확인할 수 있게 한다.
+    """
+    if not re.match(r'^\d{4}-\d{2}$', month): raise HTTPException(status_code=400, detail="정산월은 YYYY-MM 형식이어야 합니다.")
+    teacher = (teacher_username or '').strip()
+    if not get_user_by_username(teacher): raise HTTPException(status_code=404, detail="선생님 계정을 찾을 수 없습니다.")
+    conn=get_db_connection()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        closure = conn.execute('SELECT rowid AS "RowId", * FROM "TeacherPayrollClosures" WHERE "PayrollMonth"=? AND "TeacherUsername"=?',
+                               (month, teacher)).fetchone()
+        if not closure: raise HTTPException(status_code=404, detail="마감된 정산이 없습니다.")
+        frozen_lines = [dict(r) for r in conn.execute('SELECT * FROM "TeacherPayrollLines" WHERE "PayrollMonth"=? AND "TeacherUsername"=?',
+                                                      (month, teacher)).fetchall()]
+        frozen_consultations = [dict(r) for r in conn.execute('SELECT * FROM "TeacherPayrollConsultationLines" WHERE "PayrollMonth"=? AND "TeacherUsername"=?',
+                                                              (month, teacher)).fetchall()]
+        conn.execute('DELETE FROM "TeacherPayrollLines" WHERE "PayrollMonth"=? AND "TeacherUsername"=?', (month, teacher))
+        conn.execute('DELETE FROM "TeacherPayrollConsultationLines" WHERE "PayrollMonth"=? AND "TeacherUsername"=?', (month, teacher))
+        conn.execute('DELETE FROM "TeacherPayrollClosures" WHERE "PayrollMonth"=? AND "TeacherUsername"=?', (month, teacher))
+        frozen_amount = sum(int(row.get('Amount') or 0) for row in frozen_lines)
+        write_audit_log(
+            "TeacherPayrollClosures", closure["RowId"], "DELETE",
+            dict(dict(closure), DeletedLineCount=len(frozen_lines), DeletedAmount=frozen_amount,
+                 DeletedConsultationCount=len(frozen_consultations),
+                 DeletedConsultationAmount=sum(int(row.get('Amount') or 0) for row in frozen_consultations)),
+            None, None, current_user["username"], current_user["role"], connection=conn)
+        conn.commit()
+        return {"status":"success", "month": month, "teacher_username": teacher,
+                "deleted_line_count": len(frozen_lines), "deleted_amount": frozen_amount,
+                "deleted_consultation_count": len(frozen_consultations),
+                "message": f"{month} 정산 마감을 해제했습니다. 확정 금액 {frozen_amount:,}원을 삭제하고 현재 기준으로 다시 계산합니다."}
     except Exception:
         conn.rollback()
         raise

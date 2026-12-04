@@ -120,6 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const payrollRecordRows = new Map();
     const payrollClaimsById = new Map();
     let payrollEditingClaimTeacher = '';
+    let payrollClaimLocked = false;
     let duplicateBooksPreviewData = null;
 
     // DOM Elements
@@ -10396,14 +10397,18 @@ document.addEventListener('DOMContentLoaded', () => {
         renderPayrollUnconfiguredLines(unconfiguredLines);
         renderPayrollTeamCards(payrollLines.filter(line => line.IsRateConfigured !== false), canTransfer, data.team_students || []);
         renderPayrollExcludedLines(excludedLines, canTransfer);
-        renderPayrollClaims(data.claims || []);
+        renderPayrollClaims(data.claims || [], Boolean(data.closed));
         renderPayrollMaterials(data.material_requests || []);
         renderPayrollConsultations(data.consultation_lines || [], data.excluded_consultations || []);
         const claimCard = document.getElementById('payroll-claim-card');
         claimCard.classList.toggle('hidden', Boolean(isStaff() && !teacher && !document.getElementById('payroll-claim-id').value));
+        // 마감된 달에는 청구 등록·수정을 잠그고, 관리 선생님 이상에게는 마감 해제 버튼을 보여 준다.
+        payrollClaimLocked = Boolean(data.closed);
+        applyPayrollClaimLock();
         const total = Object.values(data.totals).reduce((a,b) => a + Number(b), 0);
         document.getElementById('payroll-summary').innerHTML = `<span class="payroll-summary-label">${escapeHtml(month)} 정산 합계</span><strong>${total.toLocaleString()}원</strong>${data.closed ? '<em><i class="fa-solid fa-lock"></i> 마감 완료</em>' : '<em class="is-open"><i class="fa-solid fa-lock-open"></i> 정산 진행 중</em>'}`;
         document.getElementById('btn-close-payroll').classList.toggle('hidden', !isStaff() || !teacher || data.closed);
+        document.getElementById('btn-reopen-payroll').classList.toggle('hidden', !isStaff() || !teacher || !data.closed);
     }
 
     function renderPayrollTransferPanel(canTransfer, sourceTeacher) {
@@ -10736,25 +10741,63 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('payroll-material-body').querySelectorAll('.btn-material-delete').forEach(btn => btn.addEventListener('click', () => deleteBookMaterialRequest(btn.dataset.id, loadTeacherPayroll)));
     }
 
-    function renderPayrollClaims(claims) {
+    function renderPayrollClaims(claims, closed = false) {
         const card = document.getElementById('payroll-claim-list-card');
-        card.classList.toggle('hidden', !claims.length);
+        // 일반 선생님도 본인 청구 내역을 확인할 수 있게 빈 목록도 안내와 함께 보여 준다.
+        card.classList.toggle('hidden', !claims.length && isStaff());
         payrollClaimsById.clear();
         claims.forEach(claim => payrollClaimsById.set(Number(claim.Id), claim));
-        document.getElementById('payroll-claims-body').innerHTML = claims.map(claim => {
-            return `<tr><td>${escapeHtml(userName(claim.TeacherUsername))}</td><td>${escapeHtml(claim.ClaimDate || '-')}</td><td>${escapeHtml(claim.ItemName)}</td><td>${escapeHtml(claim.Description || '-')}</td><td class="payroll-amount">${Number(claim.Amount || 0).toLocaleString()}원</td><td><button type="button" class="btn btn-xs btn-outline btn-edit-payroll-claim" data-id="${Number(claim.Id)}">수정</button> <button type="button" class="btn btn-xs btn-danger btn-delete-payroll-claim" data-id="${Number(claim.Id)}">삭제</button></td></tr>`;
-        }).join('');
+        document.getElementById('payroll-claims-body').innerHTML = claims.length ? claims.map(claim => {
+            // 마감된 달의 청구는 서버가 변경을 막으므로 화면에서도 버튼을 두지 않는다.
+            const actions = closed ? '<span class="text-muted">마감됨</span>'
+                : `<button type="button" class="btn btn-xs btn-outline btn-edit-payroll-claim" data-id="${Number(claim.Id)}">수정</button> <button type="button" class="btn btn-xs btn-danger btn-delete-payroll-claim" data-id="${Number(claim.Id)}">삭제</button>`;
+            return `<tr><td>${escapeHtml(userName(claim.TeacherUsername))}</td><td>${escapeHtml(claim.ClaimDate || '-')}</td><td>${escapeHtml(claim.ItemName)}</td><td>${escapeHtml(claim.Description || '-')}</td><td class="payroll-amount">${Number(claim.Amount || 0).toLocaleString()}원</td><td>${actions}</td></tr>`;
+        }).join('') : '<tr><td colspan="6" class="empty-state">이 달에 등록한 추가 청구가 없습니다.</td></tr>';
+    }
+
+    // 마감된 달에는 청구를 등록·수정할 수 없으므로 서버 오류를 기다리지 않고 화면에서 먼저 잠근다.
+    function applyPayrollClaimLock() {
+        ['payroll-claim-date', 'payroll-claim-name', 'payroll-claim-amount', 'payroll-claim-description'].forEach(id => {
+            const input = document.getElementById(id);
+            if (input) input.disabled = payrollClaimLocked;
+        });
+        const submit = document.getElementById('btn-submit-payroll-claim');
+        if (submit) submit.disabled = payrollClaimLocked;
+        document.getElementById('payroll-claim-locked-note')?.classList.toggle('hidden', !payrollClaimLocked);
+    }
+
+    function payrollClaimFormTitle(text) {
+        document.getElementById('payroll-claim-form-title').innerHTML = text;
+    }
+
+    function payrollClaimSubtitle(text) {
+        const subtitle = document.getElementById('payroll-claim-subtitle');
+        if (subtitle) subtitle.textContent = text;
+    }
+
+    function todayForInput() {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     }
 
     function resetPayrollClaimForm() {
         document.getElementById('form-payroll-claim').reset();
         document.getElementById('payroll-claim-id').value = '';
         payrollEditingClaimTeacher = '';
-        document.getElementById('payroll-claim-form-title').innerHTML = '<i class="fa-solid fa-circle-plus"></i> 추가 청구 등록';
+        if (!isStaff()) {
+            // 일반 선생님은 본인 명의로만 청구하며, 청구일은 오늘로 미리 채운다.
+            document.getElementById('payroll-claim-date').value = todayForInput();
+            payrollClaimFormTitle(`<i class="fa-solid fa-circle-plus"></i> 내 추가 청구 등록`);
+            payrollClaimSubtitle(`${userName(currentUser?.username || '')} 선생님 명의로 등록되어 정산에 바로 반영됩니다.`);
+        } else {
+            payrollClaimFormTitle('<i class="fa-solid fa-circle-plus"></i> 추가 청구 등록');
+            payrollClaimSubtitle('등록한 금액은 선택한 정산월에 즉시 포함됩니다.');
+        }
         document.getElementById('btn-submit-payroll-claim').innerHTML = '<i class="fa-solid fa-plus"></i> 청구 등록';
         document.getElementById('btn-cancel-payroll-claim-edit').classList.add('hidden');
         const selectedTeacher = document.getElementById('payroll-teacher')?.value.trim();
         document.getElementById('payroll-claim-card').classList.toggle('hidden', Boolean(isStaff() && !selectedTeacher));
+        applyPayrollClaimLock();
     }
 
     function startPayrollClaimEdit(claim) {
@@ -10765,11 +10808,12 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('payroll-claim-amount').value = Number(claim.Amount || 0);
         document.getElementById('payroll-claim-description').value = claim.Description || '';
         payrollEditingClaimTeacher = claim.TeacherUsername;
-        document.getElementById('payroll-claim-form-title').innerHTML = `<i class="fa-solid fa-pen"></i> ${escapeHtml(userName(claim.TeacherUsername))} 추가 청구 수정`;
+        payrollClaimFormTitle(`<i class="fa-solid fa-pen"></i> ${escapeHtml(userName(claim.TeacherUsername))} 추가 청구 수정`);
         document.getElementById('btn-submit-payroll-claim').innerHTML = '<i class="fa-solid fa-check"></i> 수정 저장';
         document.getElementById('btn-cancel-payroll-claim-edit').classList.remove('hidden');
         const card = document.getElementById('payroll-claim-card');
         card.classList.remove('hidden');
+        applyPayrollClaimLock();
         card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     document.getElementById('btn-load-payroll')?.addEventListener('click', () => { const feedback = createActionFeedback('#btn-load-payroll'); loadTeacherPayroll().catch(e => feedback.show(e.message, 'error')); });
@@ -11367,6 +11411,24 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const month=document.getElementById('payroll-month').value, teacher=document.getElementById('payroll-teacher').value.trim(); if (!teacher || !(await feedback.confirm(`${userName(teacher)} 선생님의 ${month} 정산을 마감할까요?`))) return; await apiFetch(`/api/user/payroll/${month}/close?teacher_username=${encodeURIComponent(teacher)}`, {method:'POST'}); await loadTeacherPayroll();
         } catch (err) { feedback.show(err.message, 'error'); }
+    });
+    document.getElementById('btn-reopen-payroll')?.addEventListener('click', async () => {
+        const feedback = createActionFeedback('#btn-reopen-payroll');
+        const button = document.getElementById('btn-reopen-payroll');
+        try {
+            const month = document.getElementById('payroll-month').value;
+            const teacher = document.getElementById('payroll-teacher').value.trim();
+            if (!teacher) return feedback.show('마감을 해제할 선생님을 선택해 주세요.', 'warning');
+            // 확정 금액은 서버가 알려주므로 확인 창에는 무엇이 바뀌는지만 적는다.
+            if (!(await feedback.confirm(`${userName(teacher)} 선생님의 ${month} 정산 마감을 해제할까요?\n\n마감 때 확정 저장한 수업·상담 금액이 삭제되고 현재 단가로 다시 계산됩니다.\n추가 청구·자료 제작비 내역은 그대로 남습니다.\n해제한 기록은 변경 이력에 남습니다.`))) return;
+            button.disabled = true;
+            const result = await apiFetch(`/api/user/payroll/${month}/reopen?teacher_username=${encodeURIComponent(teacher)}`, { method: 'POST' });
+            await loadTeacherPayroll();
+            feedback.show(result.message, 'success');
+        } catch (err) {
+            button.disabled = false;
+            feedback.show(err.message, 'error');
+        }
     });
     document.getElementById('btn-cancel-payroll-claim-edit')?.addEventListener('click', resetPayrollClaimForm);
     document.getElementById('payroll-claims-body')?.addEventListener('click', async event => {

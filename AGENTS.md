@@ -424,3 +424,10 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 표 머리글의 월 이름 옆 복사 버튼은 그 달 금액만 `이름 금액` 형식으로 한 줄씩 복사한다(문자로 보내는 형식). 화면에 보이는 이름 순서를 그대로 쓰고, 그 달 기록이 없는 선생님은 빼며 머리말·합계 줄은 넣지 않는다.
 - 복사문은 `payrollSummaryMonthText()`가 만들고 `navigator.clipboard`를 쓸 수 없으면 textarea 대체 경로를 쓴다. 결과는 화면 가운데 확인 창으로 알린다.
 - 검증: `tests/test_payroll_summary.py`, `node --test tests/test_payroll_summary_ui.js`.
+
+## 정산 마감 해제와 본인 추가 청구
+- 일반 선생님은 월급 정산 화면에서 본인 명의 추가 청구를 직접 등록·수정·삭제한다. `POST/PUT/DELETE /api/user/payroll/claims`는 `get_current_user`이고, 교사가 다른 선생님 이름을 보내도 서버가 본인 명의로 바꾼다. 화면은 교사에게 `내 추가 청구 등록` 제목, 본인 이름 안내, 오늘 날짜 기본값, 빈 청구 목록 안내를 보여 준다.
+- 추가 청구의 등록·수정·삭제는 `_app_audit_logs`(TeacherPayrollClaims)에 INSERT/UPDATE/DELETE로 남는다.
+- 관리 선생님 이상은 `POST /api/user/payroll/{month}/reopen?teacher_username=`로 마감을 해제한다. 확정된 `TeacherPayrollLines`·`TeacherPayrollConsultationLines`를 삭제하고 `TeacherPayrollClosures` 행을 지운 뒤 현재 기준으로 다시 계산하며, 삭제한 금액·건수는 `TeacherPayrollClosures` DELETE 감사에 남긴다. 마감된 달의 청구·기록 변경 제한은 그대로다.
+- 화면은 마감된 달에만 staff에게 `선택 선생님 마감 해제` 버튼을 보여 주고, 확인 창에 삭제될 확정 금액을 적는다. 청구 폼은 마감된 달에 잠기고 목록의 수정·삭제 버튼은 `마감됨`으로 바뀐다.
+- 검증: `tests/test_payroll_reopen.py`.
