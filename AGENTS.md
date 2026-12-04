@@ -65,12 +65,12 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 | 사이트 관리자 | `admin` | 전체 권한 + 시스템 데이터 Studio (데이터 그리드, SQL 콘솔 & CSV, 테이블 CRUD) |
 | 부관리자 | `subadmin` | 사이트 관리자와 동일한 기능 권한. 계정 관리에서 발급·변경·삭제할 수 있고 담당·실제 진행 선생님으로 지정 가능 |
 | 관리 선생님 | `manager` | 도서/학생/학습기록 등록·수정·삭제 + 전체 조회 (Studio 제외) |
-| 선생님 | `teacher` | 각 섹션 검색 & 상세 조회만 + 본인 수업 조회·일괄 등록 |
+| 선생님 | `teacher` | 각 섹션 검색 & 상세 조회 + 본인 수업 조회·등록·수정·삭제·일괄 등록, 본인 수업 사이 학생 이동 |
 
 - 백엔드 가드: `get_current_admin`(admin+subadmin) → `/api/tables/*`, `/api/admin/sql/*`, 계정 관리. `get_current_staff`(admin+subadmin+manager) → `/api/user/*`의 등록·수정·삭제(POST/PUT/DELETE). 조회 GET은 모든 로그인 사용자 허용.
 - 도메인 수정/삭제는 전용 엔드포인트 `PUT/DELETE /api/user/books/{id}`, `PUT/DELETE /api/user/students/{id}`, `DELETE /api/user/studylogs/{id}`를 사용 (manager 이상 권한). `/api/tables/*`의 행 CRUD는 admin/subadmin 전용.
-- 수업: `GET /api/user/classes*` 조회는 teacher에게 `TeacherUsername = 본인 username`으로만 필터링(타인 수업 403). 수업 CRUD(`POST/PUT/DELETE /api/user/classes*`)는 staff 전용. `POST /api/user/classes/{id}/studylogs`(일괄 등록)는 staff + 본인 수업 teacher 허용.
-- 프론트 가드: `.admin-only`(Studio·계정 관리 메뉴)는 admin+subadmin만, `.staff-only`(등록 메뉴, `class-reg`·`studylog-reg` 포함)는 admin+subadmin+manager만 표시. `switchView()`는 권한 없는 뷰를 `studylog-search`로 리다이렉트. 상세 모달의 수정/삭제 버튼도 `isStaff()` 기준.
+- 수업: `GET /api/user/classes*` 조회는 teacher에게 `TeacherUsername = 본인 username`으로만 필터링(타인 수업 403). 수업 CRUD(`POST/PUT/DELETE /api/user/classes*`)는 staff 전체 + 본인 수업 teacher만 허용하며, teacher가 보낸 `TeacherUsername`은 서버가 본인으로 고정하고 남의 수업 수정·삭제는 403으로 거부한다. 종강 여부(`/ended`)는 계속 staff 전용. `POST /api/user/classes/{id}/studylogs`(일괄 등록)는 staff + 본인 수업 teacher 허용.
+- 프론트 가드: `.admin-only`(Studio·계정 관리 메뉴)는 admin+subadmin만, `.staff-only`(등록 메뉴, `studylog-reg` 포함)는 admin+subadmin+manager만 표시. `class-reg`(새 수업 등록)는 공통 업무 그룹의 공통 메뉴라 teacher도 들어가며, 폼에서 담당 선생님이 본인으로 고정된다. `switchView()`는 권한 없는 뷰를 `studylog-search`로 리다이렉트. 상세 모달의 수정/삭제 버튼도 `isStaff()` 기준.
 - `새 학습 기록 등록`(개별 등록, `POST /api/user/studylogs`)은 staff 전용이다. 메뉴는 운영 관리 → 등록·승인에 두고 `STAFF_ONLY_VIEWS`에도 등록한다. 일반 선생님은 `학습 이력 일괄 등록`으로 본인 수업 기록을 남기고, 빠진 기록은 관리 선생님에게 요청한다.
 - `init_system_tables()`가 구버전 스키마(`role IN ('admin','user')`)를 감지하면 데이터 보존 재생성 후 기존 `user` 계정을 `teacher`로 전환한다. (구버전 마이그레이션 전용 — 신규 배포에서는 manager/teacher가 시드되지 않으므로 발생하지 않는다.)
 
