@@ -49,11 +49,11 @@ function months(values = {}) {
 }
 
 const teachers = [
-    { username: 'teacher_b', role: 'teacher', is_payroll_excluded: false,
+    { username: 'teacher_b', role: 'teacher',
         cells: months({ '2026-02': cell('2026-02', { lessons: 10000, lesson_sessions: 1 }) }),
         totals: { lessons: 10000, consultations: 0, claims: 0, materials: 0 },
         total: 10000, closed_count: 0, open_count: 1, unconfigured_count: 0 },
-    { username: 'teacher_a', role: 'manager', is_payroll_excluded: true,
+    { username: 'teacher_a', role: 'manager',
         cells: months({
             '2026-01': cell('2026-01', { lessons: 20000, lesson_sessions: 2, closed: true }),
             '2026-03': cell('2026-03', { lessons: 15000, lesson_sessions: 1, consultations: 20000,
@@ -86,7 +86,6 @@ test('선생님별 12개월 금액과 연간 합계를 순서대로 그린다', 
     assert.equal((rows[0].match(/payroll-summary-empty/g) || []).length, 10);
     assert.match(rows[0], /<td class="payroll-summary-total-cell">67,000원<\/td>/);
     assert.match(rows[0], /관리 선생님 · 마감 1개월 · 미마감 1개월/);
-    assert.match(rows[0], /정산 제외/);
     assert.match(elements['payroll-summary-foot'].innerHTML, /<td>월 합계<\/td>/);
     assert.match(elements['payroll-summary-foot'].innerHTML, /77,000원/);
     assert.match(elements['payroll-summary-total'].innerHTML, /2026년 정산 합계<\/span><strong>77,000원/);
@@ -95,6 +94,17 @@ test('선생님별 12개월 금액과 연간 합계를 순서대로 그린다', 
     assert.match(elements['payroll-summary-count'].innerHTML, /단가 미설정 1건 합계 제외/);
 });
 
+test('숨김·정산 제외 선생님은 목록에서 빠지고 안내 문구를 남긴다', () => {
+    const { context, elements } = setup();
+    context.renderPayrollSummary({ ...data, teachers: [teachers[0]], grand_total: 10000,
+        omitted_count: 2, omitted_total: 67000 });
+    assert.equal(elements['payroll-summary-body'].innerHTML.includes('김하나'), false);
+    assert.match(elements['payroll-summary-count'].innerHTML, /숨김·정산 제외 선생님 2명은 표시하지 않습니다/);
+    assert.match(elements['payroll-summary-count'].innerHTML, /67,000원 합계 제외/);
+    context.renderPayrollSummary({ ...data, teachers: [teachers[0]], grand_total: 10000,
+        omitted_count: 0, omitted_total: 0 });
+    assert.equal(elements['payroll-summary-count'].innerHTML.includes('숨김'), false);
+});
 test('칸 안내는 수업·상담·추가 청구·자료 제작비와 마감 상태를 보여 준다', () => {
     const { context } = setup();
     const title = context.payrollSummaryCellTitle(teachers[1].cells[2]);

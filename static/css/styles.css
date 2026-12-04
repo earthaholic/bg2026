@@ -4875,6 +4875,11 @@ body {
     font-weight: 700;
 }
 
+#view-payroll-summary .payroll-summary-omitted {
+    color: var(--text-muted);
+    font-size: .78rem;
+}
+
 #view-payroll-summary .payroll-summary-cell-button .payroll-summary-unset {
     color: #f59e0b;
     font-size: .7rem;

@@ -418,3 +418,7 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 문항 유형은 `choice`(객관식)·`match`(짝 연결)·`blank`(빈칸 채우기)·`order`(순서 배열) 네 가지뿐이다. 짧은 답·서술형은 없앴고(`RETIRED_TYPES`), 섹션 구분도 쓰지 않는다(모두 `SectionIndex=0`).
 - 화면의 `문제 초안 넣기`는 같은 해석기를 쓴다. `POST /api/user/quizzes/import`에 `text`(줄글/JSON) 또는 `questions`(목록)를 보낸다.
 - 검증: `tests/test_quiz_draft.py`, `tests/test_quiz_feedback.py`, `tests/test_quiz.py`.
+
+## 정산 종합 조회의 표시 대상
+- `/api/user/payroll/summary`는 선생님 행에서 선택 목록 숨김 계정(`hidden_from_teacher_options=1`)과 정산 제외 계정(`excluded_from_payroll=1`)을 빼고, 월 합계·연간 합계도 그 금액을 넣지 않는다. 화면은 `omitted_count`·`omitted_total`로 `숨김·정산 제외 선생님 N명은 표시하지 않습니다 (금액 합계 제외)`를 안내해 조용히 사라지지 않게 한다.
+- 검증: `tests/test_payroll_summary.py`, `node --test tests/test_payroll_summary_ui.js`.

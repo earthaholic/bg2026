@@ -67,6 +67,26 @@ class PayrollSummaryTests(unittest.TestCase):
         payroll = self.client.get('/api/user/payroll?month=2026-09', headers=self.headers()).json()
         self.assertEqual(sum(payroll['totals'].values()), self.data()['month_totals'][8]['total'])
 
+    def test_hidden_teachers_are_not_listed(self):
+        self.sql("UPDATE _app_users SET hidden_from_teacher_options=1 WHERE username='teacher_b'")
+        data = self.data()
+        self.assertEqual([row['username'] for row in data['teachers']], ['teacher_a'])
+        self.assertEqual(data['grand_total'], 35000)
+        self.assertEqual(data['month_totals'][8]['total'], 35000)
+        self.assertEqual(data['omitted_count'], 1)
+        self.assertEqual(data['omitted_total'], 10000)
+
+    def test_payroll_excluded_teachers_are_not_listed(self):
+        self.add_consultation()
+        self.sql("UPDATE _app_users SET excluded_from_payroll=1 WHERE username='teacher_a'")
+        data = self.data()
+        self.assertEqual([row['username'] for row in data['teachers']], ['teacher_b'])
+        self.assertEqual(data['grand_total'], 10000)
+        self.assertEqual(data['month_totals'][8]['total'], 10000)
+        self.assertEqual(data['omitted_count'], 1)
+        # 상담처럼 실제로 남아 있는 금액은 합계에서 빠졌다는 사실을 함께 돌려준다.
+        self.assertEqual(data['omitted_total'], 20000)
+
     def test_role_guard(self):
         self.assertEqual(self.summary(actor='teacher_a').status_code, 403)
         self.assertEqual(self.summary(actor=settings.ADMIN_USERNAME).status_code, 200)

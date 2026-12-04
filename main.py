@@ -4149,26 +4149,19 @@ def get_payroll_summary(year: Optional[str] = Query(None),
         month_cells = {month: _payroll_summary_month(conn, month) for month in months}
         years = _payroll_summary_years(conn, current_year)
         roles = {row[0]: row[1] for row in conn.execute('SELECT username, role FROM _app_users').fetchall()}
+        hidden_teachers = {row[0] for row in conn.execute(
+            'SELECT username FROM _app_users WHERE COALESCE(hidden_from_teacher_options, 0)=1').fetchall()}
         excluded_teachers = {row[0] for row in conn.execute(
             'SELECT username FROM _app_users WHERE COALESCE(excluded_from_payroll, 0)=1').fetchall()}
     finally:
         conn.close()
-    month_totals = []
-    for month in months:
-        entry = {"month": month, "lessons": 0, "consultations": 0, "claims": 0,
-                 "materials": 0, "total": 0, "closed_count": 0, "teacher_count": 0}
-        for teacher, cell in month_cells[month].items():
-            for key in PAYROLL_SUMMARY_AMOUNTS:
-                entry[key] += int(cell[key] or 0)
-            entry["total"] += int(cell["total"] or 0)
-            if cell["has_activity"]:
-                entry["teacher_count"] += 1
-                if cell["closed"]:
-                    entry["closed_count"] += 1
-        month_totals.append(entry)
+    # 선택 목록에서 숨긴 계정과 정산 제외 계정은 종합 조회 목록에도 남기지 않는다.
+    all_teachers = {name for cells in month_cells.values() for name in cells}
+    omitted_teachers = sorted(name for name in all_teachers
+                              if name in hidden_teachers or name in excluded_teachers)
     teachers = []
     totals = {key: 0 for key in PAYROLL_SUMMARY_AMOUNTS}
-    for teacher in sorted({name for cells in month_cells.values() for name in cells}):
+    for teacher in sorted(all_teachers - set(omitted_teachers)):
         cells = [dict(month_cells[month].get(teacher) or _empty_payroll_summary_cell(month))
                  for month in months]
         row_totals = {key: sum(int(cell[key] or 0) for cell in cells) for key in PAYROLL_SUMMARY_AMOUNTS}
@@ -4176,7 +4169,6 @@ def get_payroll_summary(year: Optional[str] = Query(None),
         teachers.append({
             "username": teacher,
             "role": roles.get(teacher, ""),
-            "is_payroll_excluded": teacher in excluded_teachers,
             "cells": cells,
             "totals": row_totals,
             "total": sum(int(cell["total"] or 0) for cell in cells),
@@ -4186,6 +4178,23 @@ def get_payroll_summary(year: Optional[str] = Query(None),
         })
         for key in PAYROLL_SUMMARY_AMOUNTS:
             totals[key] += row_totals[key]
+    month_totals = []
+    for index, month in enumerate(months):
+        entry = {"month": month, "lessons": 0, "consultations": 0, "claims": 0,
+                 "materials": 0, "total": 0, "closed_count": 0, "teacher_count": 0}
+        for row in teachers:
+            cell = row["cells"][index]
+            for key in PAYROLL_SUMMARY_AMOUNTS:
+                entry[key] += int(cell[key] or 0)
+            entry["total"] += int(cell["total"] or 0)
+            if cell["has_activity"]:
+                entry["teacher_count"] += 1
+                if cell["closed"]:
+                    entry["closed_count"] += 1
+        month_totals.append(entry)
+    # 목록에서 뺀 선생님의 금액은 합계에 넣지 않으나, 화면에서 빠진 금액을 알 수 있게 함께 돌려준다.
+    omitted_total = sum(int((month_cells[month].get(name) or _empty_payroll_summary_cell(month))["total"] or 0)
+                        for name in omitted_teachers for month in months)
     active_cells = [cell for row in teachers for cell in row["cells"] if cell["has_activity"]]
     return {
         "year": target_year,
@@ -4198,6 +4207,8 @@ def get_payroll_summary(year: Optional[str] = Query(None),
         "closed_count": sum(1 for cell in active_cells if cell["closed"]),
         "open_count": sum(1 for cell in active_cells if not cell["closed"]),
         "unconfigured_count": sum(row["unconfigured_count"] for row in teachers),
+        "omitted_count": len(omitted_teachers),
+        "omitted_total": omitted_total,
     }
 
 

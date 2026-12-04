@@ -10187,8 +10187,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function payrollSummaryTeacherHtml(row) {
         const meta = [ROLE_LABELS[row.role] || '', row.closed_count ? `마감 ${row.closed_count}개월` : '',
             row.open_count ? `미마감 ${row.open_count}개월` : ''].filter(Boolean);
-        const excluded = row.is_payroll_excluded ? '<span class="badge badge-warning">정산 제외</span>' : '';
-        return `<td class="payroll-summary-teacher"><span class="payroll-summary-teacher-name">${escapeHtml(userName(row.username))}</span>${excluded}<span class="payroll-summary-teacher-meta">${escapeHtml(meta.join(' · '))}</span></td>`;
+        return `<td class="payroll-summary-teacher"><span class="payroll-summary-teacher-name">${escapeHtml(userName(row.username))}</span><span class="payroll-summary-teacher-meta">${escapeHtml(meta.join(' · '))}</span></td>`;
     }
 
     function renderPayrollSummaryYears(data) {
@@ -10220,8 +10219,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const totals = data.totals || {};
         document.getElementById('payroll-summary-caption').textContent = PAYROLL_SUMMARY_SOURCES
             .map(source => `${source.label} ${payrollSummaryWon(totals[source.amount])}`).join(' · ');
-        document.getElementById('payroll-summary-count').innerHTML = Number(data.unconfigured_count || 0) > 0
-            ? `<span class="badge badge-warning">단가 미설정 ${Number(data.unconfigured_count)}건 합계 제외</span>` : '';
+        const notices = [];
+        if (Number(data.unconfigured_count || 0) > 0) {
+            notices.push(`<span class="badge badge-warning">단가 미설정 ${Number(data.unconfigured_count)}건 합계 제외</span>`);
+        }
+        // 숨김·정산 제외 선생님도 목록과 합계에서 뺐음은 화면에 남겨 둔다.
+        if (Number(data.omitted_count || 0) > 0) {
+            const omittedTotal = Number(data.omitted_total || 0);
+            notices.push('<span class="payroll-summary-omitted">'
+                + `숨김·정산 제외 선생님 ${Number(data.omitted_count)}명은 표시하지 않습니다`
+                + (omittedTotal > 0 ? ` (${payrollSummaryWon(omittedTotal)} 합계 제외)` : '') + '</span>');
+        }
+        document.getElementById('payroll-summary-count').innerHTML = notices.join('');
     }
 
     async function initPayrollSummaryView() {
