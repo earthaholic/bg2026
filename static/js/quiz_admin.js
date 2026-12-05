@@ -20,6 +20,7 @@
         results: null,
         usages: [],
         resultsDeploymentId: null,
+        resultsView: 'students',
         source: [],
         books: [],
         versions: [],
@@ -1064,6 +1065,8 @@
                 + ' · ' + formatDateTime(data.created_at) + ' · 만점 ' + data.max_score + '점'
                 + (data.version_no ? ' · ' + data.version_no + '차 버전 ' + data.question_count + '문항' : '');
             renderResultsVersionNote(data);
+            renderResultsMatrix(data);
+            applyResultsView();
             var total = (data.student_count || 0) + (data.anonymous_count || 0);
             el('quiz-stat-submitted').textContent = data.submitted + ' / ' + total;
             el('quiz-stat-average').textContent = data.average + ' / ' + data.max_score;
@@ -1130,6 +1133,101 @@
     }
 
     /* 결과를 남긴 뒤에 문제를 늘리거나 줄였으면, 이 링크가 그때 문항 기준임을 분명히 알린다. */
+    /* 결과 보기 방식: 학생 한 명씩(기본) 또는 문항 하나에 여러 학생 답을 나란히. */
+    function setResultsView(view) {
+        state.resultsView = view === 'questions' ? 'questions' : 'students';
+        applyResultsView();
+    }
+
+    function applyResultsView() {
+        var questions = state.resultsView === 'questions';
+        var studentsView = el('quiz-results-students-view');
+        var matrixView = el('quiz-results-matrix-view');
+        if (studentsView) studentsView.classList.toggle('hidden', questions);
+        if (matrixView) matrixView.classList.toggle('hidden', !questions);
+        document.querySelectorAll('#view-quiz-results .quiz-view-btn').forEach(function (button) {
+            var active = button.getAttribute('data-quiz-view') === state.resultsView;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+    }
+
+    /* 문항별 답안표: 행이 문항, 열이 학생. CSV와 같은 모양을 화면에서 본다. */
+    function renderResultsMatrix(data) {
+        var head = el('quiz-matrix-head');
+        var body = el('quiz-matrix-body');
+        if (!head || !body) return;
+        var students = data.students || [];
+        var questions = data.questions || [];
+        if (!questions.length) {
+            head.innerHTML = '<th>문제</th>';
+            body.innerHTML = '<tr><td class="quiz-empty">이 배포에는 문항 정보가 없습니다.</td></tr>';
+            return;
+        }
+        head.innerHTML = '';
+        ['번호', '문제', '정답'].forEach(function (label) {
+            var th = make('th', label === '문제' ? 'quiz-matrix-question' : (label === '번호' ? 'quiz-matrix-no' : null), label);
+            head.appendChild(th);
+        });
+        students.forEach(function (student) {
+            var th = make('th', 'quiz-matrix-student');
+            th.appendChild(make('span', null, student.name || '이름 없음'));
+            if (student.anonymous) th.appendChild(make('small', 'quiz-anon-meta', ' 익명'));
+            if (!student.submitted) th.appendChild(make('small', 'quiz-anon-meta', ' 미제출'));
+            head.appendChild(th);
+        });
+        head.appendChild(make('th', 'quiz-matrix-rate', '정답률'));
+
+        body.innerHTML = '';
+        questions.forEach(function (question, index) {
+            var tr = make('tr');
+            tr.appendChild(make('td', 'quiz-matrix-no', String(index + 1)));
+            var promptCell = make('td', 'quiz-matrix-question', question.prompt);
+            promptCell.title = question.prompt;
+            tr.appendChild(promptCell);
+            tr.appendChild(make('td', 'quiz-matrix-answer', expectedText(question)));
+            students.forEach(function (student) {
+                var detail = (student.detail || {})[String(question.id)];
+                var given = (student.answers || {})[String(question.id)];
+                var text = answerText(question, given);
+                var cell = make('td', 'quiz-answer-cell');
+                if (!student.submitted) {
+                    cell.classList.add('is-empty');
+                    cell.textContent = '';
+                } else if (!text) {
+                    cell.classList.add('is-empty');
+                    cell.textContent = '응답 없음';
+                } else {
+                    var correct = detail ? detail.correct : null;
+                    if (correct === true) {
+                        cell.classList.add('is-correct');
+                        cell.appendChild(make('span', 'quiz-answer-mark', '○'));
+                    } else if (correct === false) {
+                        cell.classList.add('is-wrong');
+                        cell.appendChild(make('span', 'quiz-answer-mark', '×'));
+                    }
+                    cell.appendChild(make('span', null, text));
+                }
+                tr.appendChild(cell);
+            });
+            tr.appendChild(make('td', 'quiz-matrix-rate',
+                question.total ? Math.round((question.correct / question.total) * 100) + '%' : ''));
+            body.appendChild(tr);
+        });
+
+        // 맨 아래에는 학생별 점수를 붙여 한눈에 비교한다.
+        var scoreRow = make('tr', 'quiz-matrix-total');
+        scoreRow.appendChild(make('td', 'quiz-matrix-no', ''));
+        scoreRow.appendChild(make('td', 'quiz-matrix-question', '점수'));
+        scoreRow.appendChild(make('td', 'quiz-matrix-answer', ''));
+        students.forEach(function (student) {
+            scoreRow.appendChild(make('td', 'quiz-matrix-student-score',
+                student.submitted ? (student.score + ' / ' + student.max_score) : ''));
+        });
+        scoreRow.appendChild(make('td', 'quiz-matrix-rate', ''));
+        body.appendChild(scoreRow);
+    }
+
     function renderResultsVersionNote(data) {
         var note = el('quiz-results-version-note');
         if (!note) return;
@@ -1203,6 +1301,11 @@
     }
 
     function csvAnswerText(question, given) {
+        return answerText(question, given);
+    }
+
+    /* 답을 화면·CSV에 쓸 문구로 푼다. */
+    function answerText(question, given) {
         if (given === undefined || given === null || given === '') return '';
         if (question.type === 'choice' && (question.options || []).length) {
             var index = typeof given === 'number' ? given : Number(given);
@@ -1217,14 +1320,14 @@
         return String(given);
     }
 
+    /* 정답을 보여 줄 문구 (순서 문항은 옳은 순서) */
+    function expectedText(question) {
+        if (question.type === 'order') return (question.options || []).join(' → ');
+        return answerText(question, question.answer);
+    }
+
     function csvExpectedText(question) {
-        var expected = question.answer || [];
-        if (!expected.length) return '';
-        if (question.type === 'choice' && (question.options || []).length) {
-            var index = Number(expected[0]);
-            if (question.options[index] !== undefined) return question.options[index];
-        }
-        return expected.join(' · ');
+        return expectedText(question);
     }
 
     /* CSV는 행이 문항, 열이 학생인 답안표로 저장한다. */
@@ -1834,6 +1937,11 @@
             if (!chosenId) return;
             var picked = (state.usages || []).filter(function (item) { return item.id === chosenId; })[0];
             showDeployment(picked || { id: chosenId, class_name: '' });
+        });
+        document.querySelectorAll('#view-quiz-results .quiz-view-btn').forEach(function (button) {
+            button.addEventListener('click', function () {
+                setResultsView(button.getAttribute('data-quiz-view'));
+            });
         });
         var closeAttempt = el('quiz-attempt-close');
         if (closeAttempt) closeAttempt.addEventListener('click', function () {

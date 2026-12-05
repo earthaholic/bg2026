@@ -480,3 +480,9 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - `deployment_results`가 행마다 `answers`·`detail`(제출한 응답의 원본·채점 결과)을, `questions`마다 `options`·`answer`를 함께 준다. CSV는 이 값만으로 만들어 서버 왕복이 없다. 익명 응시는 이름 뒤에 `(익명)`을 붙인다.
 - 파일 이름은 `(문제지 이름)_답안표.csv`이며 UTF-8 BOM을 붙여 엑셀에서 글자가 깨지지 않는다.
 - 검증: `node --test tests/test_quiz_csv_ui.js`, `tests/test_quiz_versions.py`의 `test_results_include_each_students_answers`.
+
+## 문항별 답안표(결과 화면)
+- 결과 화면 위 `학생별 / 문항별 답안표` 전환(`#view-quiz-results .quiz-view-btn`, `state.resultsView`)으로 같은 결과를 두 방식으로 본다. 기본은 `학생별`(기존 표)이다.
+- `renderResultsMatrix()`가 문항별 답안표를 그린다. 머리글은 `번호·문제·정답·<학생 이름…>·정답률`, 행은 문항이며 맨 아래에 `점수` 행이 붙는다. 답은 `answerText()`로 글자로 풀고, `student.detail`로 ○(정답)·×(오답)을 붙이며 미제출·미응답은 `응답 없음`/빈칸이다. 순서 문항의 정답은 `→`로 잇는다.
+- `.quiz-matrix-scroll`이 세로 62vh까지 스크롤하며, 번호·문제 열과 머리글은 sticky로 고정한다. 학생이 많으면 가로로 넘긴다.
+- 검증: `node --test tests/test_quiz_answer_matrix_ui.js`.

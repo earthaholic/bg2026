@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261206-quiz16">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261206-quiz19">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2582,6 +2582,10 @@
                     </div>
                     <div class="quiz-results-body">
                         <div class="quiz-results-main">
+                            <div class="quiz-view-switch" role="tablist" aria-label="결과 보기 방식">
+                                <button type="button" class="quiz-view-btn active" data-quiz-view="students" role="tab" aria-selected="true">학생별</button>
+                                <button type="button" class="quiz-view-btn" data-quiz-view="questions" role="tab" aria-selected="false">문항별 답안표</button>
+                            </div>
                             <div class="quiz-stat-row">
                                 <div class="card quiz-stat"><span>제출</span><b id="quiz-stat-submitted">0 / 0</b></div>
                                 <div class="card quiz-stat"><span>자동 채점 평균</span><b id="quiz-stat-average">0</b></div>
@@ -2589,12 +2593,24 @@
                                 <div class="card quiz-stat"><span>가장 어려운 문항</span><b id="quiz-stat-hard">-</b></div>
                             </div>
                             <p id="quiz-results-version-note" class="quiz-results-version-note"></p>
-                            <div class="card table-card">
-                                <div class="table-responsive">
-                                    <table class="modern-table">
-                                        <thead><tr><th>학생</th><th>제출</th><th>풀기 시간</th><th>점수</th><th>상태</th><th class="quiz-col-action">응답</th></tr></thead>
-                                        <tbody id="quiz-results-body"></tbody>
-                                    </table>
+                            <div id="quiz-results-students-view" class="quiz-results-table-wrap">
+                                <div class="card table-card">
+                                    <div class="table-responsive">
+                                        <table class="modern-table">
+                                            <thead><tr><th>학생</th><th>제출</th><th>풀기 시간</th><th>점수</th><th>상태</th><th class="quiz-col-action">응답</th></tr></thead>
+                                            <tbody id="quiz-results-body"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="quiz-results-matrix-view" class="quiz-results-table-wrap hidden">
+                                <div class="card table-card">
+                                    <div class="table-responsive quiz-matrix-scroll">
+                                        <table class="modern-table quiz-answer-matrix">
+                                            <thead><tr id="quiz-matrix-head"></tr></thead>
+                                            <tbody id="quiz-matrix-body"></tbody>
+                                        </table>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -2602,7 +2618,7 @@
                             <div class="card quiz-side-card">
                                 <div class="quiz-label-line">문항별 정답률</div>
                                 <div id="quiz-question-stats" class="quiz-question-stats"></div>
-                                <p class="quiz-foot-note">익명으로 낸 응답도 함께 나옵니다. 결과는 낼 때의 문제 버전을 그대로 보여 줍니다. <b>CSV 저장은 행이 문항, 열이 학생인 답안표</b>입니다.</p>
+                                <p class="quiz-foot-note">익명으로 낸 응답도 함께 나옵니다. 결과는 낼 때의 문제 버전을 그대로 보여 줍니다. <b>문항별 답안표</b>는 한 문항에 여러 학생 답을 나란히 보여 주고, CSV 저장도 같은 모양의 답안표 파일입니다.</p>
                             </div>
                         </div>
                     </div>
@@ -3358,7 +3374,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261206-quiz18"></script>
+    <script src="/static/js/quiz_admin.js?v=20261206-quiz19"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

@@ -47,6 +47,6 @@ test('내려받는 파일 이름은 답안표로 구분한다', () => {
 });
 
 test('결과 화면이 CSV 구성을 안내한다', () => {
-    assert.match(template, /CSV 저장은 행이 문항, 열이 학생인 답안표/);
+    assert.match(template, /<b>문항별 답안표<\/b>는 한 문항에 여러 학생 답을 나란히 보여 주고, CSV 저장도 같은 모양의 답안표 파일입니다/);
     assert.match(template, /id="btn-quiz-results-csv"/);
 });
