@@ -314,3 +314,7 @@
 .quiz-answer-matrix .quiz-answer-cell.is-empty { color: var(--text-dim); }
 .quiz-answer-mark { margin-right: .25rem; font-weight: 700; }
 .quiz-answer-matrix .quiz-matrix-total td { border-top: 2px solid var(--border-color); font-weight: 700; color: var(--text-main); }
+
+/* 편집기 풀이 시간 */
+#view-quiz-editor .quiz-editor-title .quiz-time-select { width: 116px; min-width: 116px; max-width: 116px; flex: none; }
+#view-quiz-editor .quiz-editor-title { flex-wrap: wrap; }

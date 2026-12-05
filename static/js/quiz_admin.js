@@ -195,6 +195,18 @@
             el('quiz-editor-title').value = data.title || '';
             renderBookBadge(data);
             el('quiz-editor-level').value = data.level_label || '';
+            var timeLimit = el('quiz-editor-time-limit');
+            if (timeLimit) {
+                var wanted = String(data.time_limit_minutes || 5);
+                if (!Array.prototype.some.call(timeLimit.options, function (option) {
+                    return option.value === wanted;
+                })) {
+                    var extra = make('option', null, '풀이 ' + wanted + '분');
+                    extra.value = wanted;
+                    timeLimit.appendChild(extra);
+                }
+                timeLimit.value = wanted;
+            }
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
             renderVersionBadge(data);
             renderTree();
@@ -618,7 +630,8 @@
         var body = {
             title: el('quiz-editor-title').value.trim() || '새 문제지',
             book_title: el('quiz-editor-book').value.trim(),
-            level_label: el('quiz-editor-level').value.trim()
+            level_label: el('quiz-editor-level').value.trim(),
+            time_limit_minutes: Number((el('quiz-editor-time-limit') || {}).value || 5)
         };
         if (state.set) {
             body.book_id = state.set.book_id || null;
@@ -718,7 +731,8 @@
             el('quiz-deploy-set-title').textContent = state.set.title;
             var summary = el('quiz-deploy-summary');
             summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
-                + '문항 ' + (state.set.questions || []).length + '개';
+                + '문항 ' + (state.set.questions || []).length + '개'
+                + ' · 풀이 ' + (state.set.time_limit_minutes || 5) + '분';
             // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
             var preset = state.classId;
             state.classId = null;

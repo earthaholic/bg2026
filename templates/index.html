@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261206-quiz20">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261205-quiz21">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2420,6 +2420,14 @@
                                 <span id="quiz-book-badge" class="quiz-book-badge" data-linked="0">미연결</span>
                             </span>
                             <input type="text" id="quiz-editor-level" class="form-control quiz-level-input" maxlength="30" placeholder="레벨" aria-label="레벨">
+                            <select id="quiz-editor-time-limit" class="form-control quiz-time-select" aria-label="풀이 시간">
+                                <option value="3">풀이 3분</option>
+                                <option value="5" selected>풀이 5분</option>
+                                <option value="10">풀이 10분</option>
+                                <option value="15">풀이 15분</option>
+                                <option value="20">풀이 20분</option>
+                                <option value="30">풀이 30분</option>
+                            </select>
                         </div>
                         <span id="quiz-editor-status" class="quiz-save-status"></span>
                         <div class="quiz-editor-actions">

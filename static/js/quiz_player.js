@@ -21,7 +21,10 @@
         pickMatchLeft: null,
         submitting: false,
         result: null,
-        preview: false
+        preview: false,
+        deadline: 0,
+        timerId: null,
+        timedOut: false
     };
 
     var startButton = null;
@@ -256,12 +259,80 @@
 
     function startQuiz() {
         if (!canStart()) return;
-        state.studentName = String(state.studentName || '').trim();
-        state.step = 'question';
-        state.index = 0;
-        state.answers = {};
-        state.startedAt = Date.now();
-        render();
+        var anonymous = isAnonymousEntry();
+        var payload = {
+            student_id: anonymous ? null : state.studentId,
+            anonymous: anonymous,
+            student_name: anonymous ? String(state.studentName || '').trim() : state.studentName,
+            exam_date: anonymous ? (state.examDate || '') : ''
+        };
+        startButton.disabled = true;
+        fetch('/api/quiz/' + encodeURIComponent(token) + '/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        })
+            .then(function (res) {
+                return res.json().catch(function () { return {}; }).then(function (body) {
+                    if (!res.ok) throw new Error(body.detail || '문제지를 시작하지 못했습니다.');
+                    return body;
+                });
+            })
+            .then(function (body) {
+                if (body.expired) {
+                    startButton.disabled = false;
+                    dialog('풀이 시간이 끝났어요',
+                        '이미 풀이 시간이 지나 다시 시작할 수 없어요. 선생님께 알려 주세요.',
+                        '확인', '닫기', function () {});
+                    return;
+                }
+                state.studentName = String(state.studentName || '').trim();
+                state.timedOut = false;
+                state.step = 'question';
+                state.index = 0;
+                state.answers = {};
+                state.startedAt = Date.now();
+                state.deadline = body.remaining_sec ? Date.now() + body.remaining_sec * 1000 : 0;
+                startTimer();
+                render();
+            })
+            .catch(function (error) {
+                startButton.disabled = false;
+                dialog('시작하지 못했어요', error.message + ' 선생님께 알려 주세요.',
+                    '확인', '닫기', function () {});
+            });
+    }
+
+    /* 모든 문항에 하나의 제한 시간. 남은 시간이 0이 되면 지금까지 푼 답만 내고 끝난다. */
+    function startTimer() {
+        stopTimer();
+        if (!state.deadline) return;
+        state.timerId = setInterval(function () {
+            if (!state.deadline) return;
+            var left = Math.max(0, Math.round((state.deadline - Date.now()) / 1000));
+            paintTimer(left);
+            if (left <= 0) {
+                stopTimer();
+                if (state.step === 'question' && !state.submitting) {
+                    state.timedOut = true;
+                    submit();
+                }
+            }
+        }, 500);
+        paintTimer(Math.max(0, Math.round((state.deadline - Date.now()) / 1000)));
+    }
+
+    function stopTimer() {
+        if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
+    }
+
+    function paintTimer(seconds) {
+        var node = document.getElementById('quiz-timer');
+        if (!node) return;
+        var minutes = Math.floor(seconds / 60);
+        var rest = seconds % 60;
+        node.textContent = (minutes < 10 ? '0' + minutes : minutes) + ':' + (rest < 10 ? '0' + rest : rest);
+        node.classList.toggle('low', seconds <= 60);
     }
 
     /* ------------------------------------------------ 문항 */
@@ -283,8 +354,15 @@
         fill.style.width = Math.round(((state.index + 1) / total) * 100) + '%';
         track.appendChild(fill);
         top.appendChild(track);
+        if (state.deadline) {
+            var timer = make('span', 'quiz-timer', '00:00');
+            timer.id = 'quiz-timer';
+            timer.setAttribute('aria-label', '남은 풀이 시간');
+            top.appendChild(timer);
+        }
         top.appendChild(make('span', 'quiz-count', (state.index + 1) + '/' + total));
         root.appendChild(top);
+        if (state.deadline) paintTimer(Math.max(0, Math.round((state.deadline - Date.now()) / 1000)));
 
         var main = make('div', 'quiz-main');
         main.appendChild(make('div', 'quiz-kicker',
@@ -552,6 +630,7 @@
             student_name: anonymous ? String(state.studentName || '').trim() : state.studentName,
             exam_date: anonymous ? (state.examDate || '') : '',
             duration_sec: Math.round((Date.now() - state.startedAt) / 1000),
+            timed_out: !!state.timedOut,
             answers: state.answers
         };
         fetch('/api/quiz/' + encodeURIComponent(token) + '/submit', {
@@ -566,6 +645,7 @@
                 });
             })
             .then(function (body) {
+                stopTimer();
                 state.result = body;
                 state.step = 'done';
                 render();
@@ -610,10 +690,13 @@
         var mark = make('div', 'mark');
         mark.appendChild(make('i'));
         wrap.appendChild(mark);
-        wrap.appendChild(make('h1', null, preview ? '테스트 완료!' : '다 풀었어요!'));
+        wrap.appendChild(make('h1', null, preview ? '테스트 완료!'
+            : (state.timedOut ? '시간이 끝났어요' : '다 풀었어요!')));
         wrap.appendChild(make('p', null, preview
             ? '채점 결과를 바로 보여 드려요. 이 응답은 저장되지 않습니다.'
-            : '선생님이 확인하고 알려 드릴게요.'));
+            : (state.timedOut
+                ? '시간이 끝나 지금까지 푼 답만 냈어요. 나머지 문제는 응답 없음으로 기록됩니다.'
+                : '선생님이 확인하고 알려 드릴게요.')));
 
         if (preview) {
             var scoreBox = make('div', 'q-preview-score');
@@ -708,6 +791,7 @@
     }
 
     function resetToStart() {
+        stopTimer();
         state.step = 'name';
         state.index = 0;
         state.answers = {};
@@ -716,6 +800,8 @@
         state.anonymous = false;
         state.examDate = '';
         state.startedAt = 0;
+        state.deadline = 0;
+        state.timedOut = false;
         state.pickWord = null;
         state.pickMatchLeft = null;
         render();

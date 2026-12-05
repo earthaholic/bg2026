@@ -204,3 +204,8 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .q-preview-item.no .q-preview-mark { background: #fee2e2; color: #b91c1c; }
 .q-preview-line { margin-top: .35rem; font-size: .78rem; color: #475569; }
 .q-preview-line.expected { color: #1d4ed8; }
+
+/* 풀이 제한 시간 */
+.quiz-timer { font-size: 12px; font-weight: 800; color: var(--q-blue); padding: 2px 8px; border-radius: 999px;
+    background: var(--q-blue-soft); font-variant-numeric: tabular-nums; flex: none; }
+.quiz-timer.low { color: #b91c1c; background: #fee2e2; }

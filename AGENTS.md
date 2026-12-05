@@ -492,3 +492,9 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 편집기에서 배점 입력을 없앴고(`#quiz-field-points` 삭제), 나무 목록·배포 요약·결과 머리말·버전 목록에서 `만점` 표기를 걷어냈다. 점수는 `맞힌 문항 / 전체 문항`으로만 보인다.
 - 초안(`quiz_draft.parse_*`)은 예전 `(2점)`·`배점: 2` 표기를 계속 읽어내지만 값은 버린다. 초안 요약(`format_summary`)과 CLI 출력도 문항 수만 보여 준다.
 - 검증: `tests/test_quiz.py`(`test_points_are_ignored_and_score_counts_questions`), `tests/test_quiz_feedback.py`(`test_points_are_not_kept`, `test_startup_resets_leftover_points`).
+
+## 문제지 풀이 제한 시간
+- 문제지마다 모든 문항에 하나의 풀이 시간을 둔다(`QuizSets.TimeLimitMinutes`, 기본 5분, 1~120분). 편집기 헤더의 `풀이 N분` 선택(`#quiz-editor-time-limit`)으로 정하고, 배포할 때 `QuizDeployments.TimeLimitMinutes`에 복사된다. 테스트 풀기(`preview`)는 제한하지 않는다(0).
+- 학생이 `시작하기`를 누르면 `POST /api/quiz/{token}/start`가 `QuizAttemptStarts`(DeploymentId·IdentityKey·StartedAt)에 시작 시각을 남기고 `remaining_sec`을 준다. 새로고침·재시작해도 처음 시작 시각을 다시 쓰므로 시간이 늘지 않는다. 이미 낸 응답이면 409, 시간이 지났으면 `expired`로 시작을 막는다.
+- 학생 화면은 상단바에 남은 시간(`#quiz-timer`, 1분 이하 `.low`)을 보여 주고 0이 되면 `timed_out`으로 자동 제출한다. 서버도 시작 시각을 기준으로 계산해, 제한을 넘겼으면 `timed_out`으로 보고 안 푼 문항이 있어도 저장하며 `DurationSec`은 제한 시간으로 자른다.
+- 검증: `tests/test_quiz_time_limit.py`, `node --test tests/test_quiz_time_limit_ui.js`.

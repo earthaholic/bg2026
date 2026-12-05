@@ -133,7 +133,23 @@ def init_quiz_tables(connection=None):
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_deployment_students
           ON QuizDeploymentStudents(DeploymentId, StudentRowId);
+        CREATE TABLE IF NOT EXISTS QuizAttemptStarts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          DeploymentId INTEGER NOT NULL,
+          IdentityKey TEXT NOT NULL,
+          StudentRowId INTEGER,
+          StudentName TEXT NOT NULL DEFAULT '',
+          ExamDate TEXT NOT NULL DEFAULT '',
+          StartedAt TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_attempt_starts
+          ON QuizAttemptStarts(DeploymentId, IdentityKey);
         ''')
+        # 풀이 시간(모든 문항 공통, 분)과 배포 당시 복사본을 남긴다.
+        if 'TimeLimitMinutes' not in _table_columns(conn, 'QuizSets'):
+            conn.execute('ALTER TABLE QuizSets ADD COLUMN TimeLimitMinutes INTEGER NOT NULL DEFAULT 5')
+        if 'TimeLimitMinutes' not in _table_columns(conn, 'QuizDeployments'):
+            conn.execute('ALTER TABLE QuizDeployments ADD COLUMN TimeLimitMinutes INTEGER NOT NULL DEFAULT 5')
         # 배포 종류(class·preview·open)와 결과가 가리키는 문제 버전을 남긴다.
         for column, definition in (
             ('Mode', "TEXT NOT NULL DEFAULT ''"),
@@ -414,6 +430,7 @@ def _set_row(conn, row) -> Dict[str, Any]:
         'question_count': question_count,
         'use_count': counts['Classes'] or 0,
         'deployment_count': counts['Total'] or 0,
+        'time_limit_minutes': _time_limit_minutes(row),
         'created_by': row['CreatedBy'],
         'updated_by': row['UpdatedBy'],
         'created_at': row['CreatedAt'],
@@ -530,6 +547,25 @@ def _can_use_students(conn, user: Dict[str, Any], students) -> bool:
         if not found:
             return False
     return True
+
+
+DEFAULT_TIME_LIMIT_MINUTES = 5
+MAX_TIME_LIMIT_MINUTES = 120
+
+
+def _normalize_time_limit(value) -> int:
+    """풀이 시간(분). 1~120분, 기본 5분."""
+    minutes = _as_int(value, DEFAULT_TIME_LIMIT_MINUTES)
+    if minutes <= 0:
+        return DEFAULT_TIME_LIMIT_MINUTES
+    return min(MAX_TIME_LIMIT_MINUTES, minutes)
+
+
+def _time_limit_minutes(row) -> int:
+    try:
+        return _normalize_time_limit(row['TimeLimitMinutes'])
+    except (IndexError, KeyError):
+        return DEFAULT_TIME_LIMIT_MINUTES
 
 
 def _deployment_version_id(row) -> int:
@@ -699,6 +735,7 @@ class SetCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     level_label: str = Field('', max_length=30)
     note: str = Field('', max_length=1000)
+    time_limit_minutes: int = 5
     source_file_id: str = Field('', max_length=200)
     source_file_name: str = Field('', max_length=300)
     source_url: str = Field('', max_length=1000)
@@ -711,6 +748,7 @@ class SetUpdate(BaseModel):
     book_id: Optional[int] = None
     clear_book: bool = False
     note: Optional[str] = Field(None, max_length=1000)
+    time_limit_minutes: Optional[int] = None
     source_file_id: Optional[str] = Field(None, max_length=200)
     source_file_name: Optional[str] = Field(None, max_length=300)
     source_url: Optional[str] = Field(None, max_length=1000)
@@ -742,7 +780,15 @@ class PublicSubmit(BaseModel):
     anonymous: bool = False
     exam_date: str = Field('', max_length=10)
     duration_sec: int = 0
+    timed_out: bool = False
     answers: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PublicStart(BaseModel):
+    student_id: Optional[int] = None
+    student_name: str = Field('', max_length=60)
+    anonymous: bool = False
+    exam_date: str = Field('', max_length=10)
 
 
 class AnonymousLinkRequest(BaseModel):
@@ -800,11 +846,12 @@ def create_quiz(payload: SetCreate, current_user: Dict[str, Any] = Depends(get_c
             book_title = _clean_text(book_row['Title'], 300)
         cursor = conn.execute(
             '''INSERT INTO QuizSets (BookId, BookTitle, Title, LevelLabel, SectionsJson, Note,
-                                    SourceFileId, SourceFileName, SourceUrl,
+                                    TimeLimitMinutes, SourceFileId, SourceFileName, SourceUrl,
                                     CreatedBy, UpdatedBy, CreatedAt, UpdatedAt)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
             (book_row['Id'] if book_row else None, book_title, _clean_text(payload.title, 200),
              _clean_text(payload.level_label, 30), '[]', _clean_text(payload.note, 1000),
+             _normalize_time_limit(payload.time_limit_minutes),
              _clean_text(payload.source_file_id, 200), _clean_text(payload.source_file_name, 300),
              _clean_text(payload.source_url, 1000),
              current_user['username'], current_user['username'], now, now),
@@ -939,6 +986,9 @@ def update_quiz(set_id: int, payload: SetUpdate, current_user: Dict[str, Any] = 
         if payload.source_url is not None:
             fields.append('SourceUrl = ?')
             params.append(_clean_text(payload.source_url, 1000))
+        if payload.time_limit_minutes is not None:
+            fields.append('TimeLimitMinutes = ?')
+            params.append(_normalize_time_limit(payload.time_limit_minutes))
         if payload.note is not None:
             fields.append('Note = ?')
             params.append(_clean_text(payload.note, 1000))
@@ -1313,7 +1363,7 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
     """
     conn = get_db_connection()
     try:
-        _require_set(conn, set_id)
+        set_row = _require_set(conn, set_id)
         questions = _question_rows(conn, set_id)
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
@@ -1348,15 +1398,16 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
             raise HTTPException(status_code=400, detail='문제지를 낼 학생을 골라 주세요.')
 
         version = ensure_quiz_version(conn, set_id, current_user)
+        time_limit = _time_limit_minutes(set_row)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId)
-               VALUES (?,?,?,?,?,'active',?,?,?,?,?,?)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes)
+               VALUES (?,?,?,?,?,'active',?,?,?,?,?,?,?)''',
             (set_id, class_id, deploy_name, deploy_teacher,
              token, _iso(opened), _iso(opened + timedelta(minutes=minutes)),
-             current_user['username'], _iso(opened), mode, version['id']),
+             current_user['username'], _iso(opened), mode, version['id'], time_limit),
         )
         deployment_id = cursor.lastrowid
         # 고른 학생을 그대로 명단으로 남긴다. 나중에 반 배정이 바뀌어도 이 링크의 명단은 그대로다.
@@ -1386,6 +1437,7 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
             'minutes': minutes,
             'student_count': len(roster),
             'student_ids': [student['RowId'] for student in roster],
+            'time_limit_minutes': time_limit,
             'version_no': version['version_no'],
             'question_count': version['question_count'],
         }
@@ -1409,8 +1461,8 @@ def start_preview(set_id: int, request: Request, minutes: int = 120,
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId)
-               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?,'preview',?)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes)
+               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?,'preview',?,0)''',
             (set_id, current_user['username'], token, _iso(opened),
              _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
              version['id']),
@@ -1454,11 +1506,11 @@ def deploy_open_quiz(set_id: int, payload: DeployRequest, request: Request,
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId)
-               VALUES (?,0,'익명 응시',?,?,'active',?,?,?,?,'open',?)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes)
+               VALUES (?,0,'익명 응시',?,?,'active',?,?,?,?,'open',?,?)''',
             (set_id, current_user['username'], token, _iso(opened),
              _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
-             version['id']),
+             version['id'], _time_limit_minutes(_require_set(conn, set_id))),
         )
         deployment_id = cursor.lastrowid
         write_audit_log('QuizDeployments', deployment_id, 'INSERT', None,
@@ -1978,6 +2030,66 @@ def unlink_anonymous_attempts(payload: AnonymousLinkRequest,
 
 # ---------------------------------------------------------------- 학생용(공개)
 
+def _identity_key(student_row, student_name: str, exam_date: str) -> str:
+    """풀이 시작 시각을 응시자별로 구분하는 열쇠."""
+    if student_row is not None:
+        return 's:%s' % student_row['RowId']
+    return 'a:%s|%s' % (student_name, exam_date)
+
+
+def _resolve_submitter(conn, deployment, payload) -> Dict[str, Any]:
+    """응시자를 확인한다(명단·이름·시험 일자·중복 제출)."""
+    mode = _deployment_mode(deployment)
+    if mode == 'preview':
+        return {'student_row': None, 'name': '테스트', 'exam_date': '', 'preview': True}
+    if payload.student_id is not None:
+        if mode not in ('class', 'students'):
+            raise HTTPException(status_code=400, detail='이 링크에서는 이름을 골라 낼 수 없습니다.')
+        roster_ids = {row['RowId'] for row in _deployment_students(conn, deployment)}
+        wanted = _as_int(payload.student_id)
+        student_row = None
+        if wanted in roster_ids:
+            student_row = conn.execute(
+                'SELECT rowid AS RowId, Name FROM Students WHERE rowid = ?', (wanted,)
+            ).fetchone()
+        if not student_row:
+            raise HTTPException(status_code=400,
+                                detail='이 링크의 학생이 아닙니다. 선생님께 확인해 주세요.')
+        if conn.execute('SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND StudentRowId = ?',
+                        (deployment['id'], student_row['RowId'])).fetchone():
+            raise HTTPException(status_code=409, detail='이미 제출했어요. 한 번만 낼 수 있습니다.')
+        return {'student_row': student_row, 'name': student_row['Name'],
+                'exam_date': date.today().isoformat(), 'preview': False}
+    if payload.anonymous or mode == 'open':
+        # 익명 응시는 이름과 시험 일자만으로 등록된다.
+        name = _clean_text(payload.student_name, 40)
+        if not name:
+            raise HTTPException(status_code=400, detail='이름을 적어 주세요.')
+        exam_date = _normalize_exam_date(payload.exam_date)
+        if not exam_date:
+            raise HTTPException(status_code=400, detail='시험 일자를 골라 주세요. 오늘까지만 고를 수 있습니다.')
+        if conn.execute(
+            'SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND IsAnonymous = 1 '
+            'AND StudentName = ? AND ExamDate = ?',
+            (deployment['id'], name, exam_date),
+        ).fetchone():
+            raise HTTPException(status_code=409,
+                                detail='같은 이름과 시험 일자로 낸 기록이 있어요. 선생님께 알려 주세요.')
+        return {'student_row': None, 'name': name, 'exam_date': exam_date, 'preview': False}
+    raise HTTPException(status_code=400, detail='이름을 골라 주세요.')
+
+
+def _attempt_start(conn, deployment_id: int, identity: str):
+    """이 응시자가 시작을 누른 시각. 없으면 None."""
+    row = conn.execute(
+        'SELECT StartedAt FROM QuizAttemptStarts WHERE DeploymentId = ? AND IdentityKey = ?',
+        (deployment_id, identity),
+    ).fetchone()
+    if not row:
+        return None
+    return _parse_iso(row['StartedAt'])
+
+
 def _active_deployment(conn, token: str):
     row = conn.execute('SELECT * FROM QuizDeployments WHERE AccessToken = ?', (token,)).fetchone()
     if not row:
@@ -2007,6 +2119,8 @@ def public_quiz(token: str):
         ).fetchall() if item['StudentRowId']}
         closes = _parse_iso(deployment['ClosesAt'])
         remaining = int((closes - _now()).total_seconds()) if closes else 0
+        # 풀이 제한 시간(모든 문항 공통). 테스트 풀기는 제한하지 않는다.
+        time_limit_sec = 0 if preview else _time_limit_minutes(deployment) * 60
         return {
             'token': token,
             'title': set_row['Title'],
@@ -2018,12 +2132,58 @@ def public_quiz(token: str):
             'today': date.today().isoformat(),
             'closes_at': deployment['ClosesAt'],
             'remaining_sec': max(0, remaining),
+            'time_limit_sec': time_limit_sec,
             'preview': preview,
             'questions': questions,
             'students': [
                 {'id': item['RowId'], 'name': item['Name'], 'submitted': item['RowId'] in submitted_ids}
                 for item in students
             ],
+        }
+    finally:
+        conn.close()
+
+
+@public_router.post('/{token}/start')
+def public_start(token: str, payload: PublicStart):
+    """학생이 시작을 누를 때 시각을 남기고 남은 풀이 시간을 준다.
+
+    새로고침해도 처음 시작한 시각을 다시 쓰므로 시간이 늘어나지 않는다.
+    """
+    conn = get_db_connection()
+    try:
+        deployment = _active_deployment(conn, token)
+        if _deployment_mode(deployment) == 'preview':
+            return {'preview': True, 'started_at': _iso(), 'limit_sec': 0,
+                    'remaining_sec': 0, 'expired': False}
+        submitter = _resolve_submitter(conn, deployment, payload)
+        identity = _identity_key(submitter['student_row'], submitter['name'], submitter['exam_date'])
+        limit_sec = _time_limit_minutes(deployment) * 60
+        now = _now()
+        row = conn.execute(
+            'SELECT StartedAt FROM QuizAttemptStarts WHERE DeploymentId = ? AND IdentityKey = ?',
+            (deployment['id'], identity),
+        ).fetchone()
+        if row is None:
+            conn.execute(
+                '''INSERT INTO QuizAttemptStarts
+                       (DeploymentId, IdentityKey, StudentRowId, StudentName, ExamDate, StartedAt)
+                   VALUES (?,?,?,?,?,?)''',
+                (deployment['id'], identity,
+                 submitter['student_row']['RowId'] if submitter['student_row'] else None,
+                 submitter['name'], submitter['exam_date'], _iso(now)),
+            )
+            conn.commit()
+            started = now
+        else:
+            started = _parse_iso(row['StartedAt']) or now
+        remaining = int(limit_sec - (now - started).total_seconds())
+        return {
+            'preview': False,
+            'started_at': _iso(started),
+            'limit_sec': limit_sec,
+            'remaining_sec': max(0, remaining),
+            'expired': remaining <= 0,
         }
     finally:
         conn.close()
@@ -2040,49 +2200,11 @@ def public_submit(token: str, payload: PublicSubmit):
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지입니다.')
 
-        student_row = None
-        student_name = ''
-        exam_date = ''
-        anonymous = bool(payload.anonymous)
-        mode = _deployment_mode(deployment)
-        preview = mode == 'preview'
-        if preview:
-            student_name = '테스트'
-        elif payload.student_id is not None:
-            if mode not in ('class', 'students'):
-                raise HTTPException(status_code=400, detail='이 링크에서는 이름을 골라 낼 수 없습니다.')
-            roster_ids = {row['RowId'] for row in _deployment_students(conn, deployment)}
-            student_row = None
-            wanted = _as_int(payload.student_id)
-            if wanted in roster_ids:
-                student_row = conn.execute(
-                    'SELECT rowid AS RowId, Name FROM Students WHERE rowid = ?', (wanted,)
-                ).fetchone()
-            if not student_row:
-                raise HTTPException(status_code=400,
-                                    detail='이 링크의 학생이 아닙니다. 선생님께 확인해 주세요.')
-            student_name = student_row['Name']
-            exam_date = date.today().isoformat()
-            if conn.execute('SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND StudentRowId = ?',
-                            (deployment['id'], student_row['RowId'])).fetchone():
-                raise HTTPException(status_code=409, detail='이미 제출했어요. 한 번만 낼 수 있습니다.')
-        elif anonymous or mode == 'open':
-            # 익명 응시는 이름과 시험 일자만으로 등록된다.
-            student_name = _clean_text(payload.student_name, 40)
-            if not student_name:
-                raise HTTPException(status_code=400, detail='이름을 적어 주세요.')
-            exam_date = _normalize_exam_date(payload.exam_date)
-            if not exam_date:
-                raise HTTPException(status_code=400, detail='시험 일자를 골라 주세요. 오늘까지만 고를 수 있습니다.')
-            if conn.execute(
-                'SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND IsAnonymous = 1 '
-                'AND StudentName = ? AND ExamDate = ?',
-                (deployment['id'], student_name, exam_date),
-            ).fetchone():
-                raise HTTPException(status_code=409,
-                                    detail='같은 이름과 시험 일자로 낸 기록이 있어요. 선생님께 알려 주세요.')
-        else:
-            raise HTTPException(status_code=400, detail='이름을 골라 주세요.')
+        submitter = _resolve_submitter(conn, deployment, payload)
+        student_row = submitter['student_row']
+        student_name = submitter['name']
+        exam_date = submitter['exam_date']
+        preview = submitter['preview']
 
         # 응답은 문항 id 기준으로만 받는다.
         allowed = {str(q['id']): q for q in questions}
@@ -2100,9 +2222,22 @@ def public_submit(token: str, payload: PublicSubmit):
             else:
                 answers[key] = _clean_text(value, 200)
 
+        # 풀이 제한 시간: 시작 시각을 기준으로 센다. 시간이 끝나면 푼 것만 저장한다.
+        limit_sec = 0 if preview else _time_limit_minutes(deployment) * 60
+        started = None if preview else _attempt_start(
+            conn, deployment['id'], _identity_key(student_row, student_name, exam_date))
+        if started is not None:
+            elapsed = max(0, int((_now() - started).total_seconds()))
+        else:
+            elapsed = max(0, min(7200, _as_int(payload.duration_sec, 0)))
+        timed_out = bool(payload.timed_out)
+        if limit_sec and elapsed > limit_sec:
+            timed_out = True
+        duration_sec = min(elapsed, limit_sec) if limit_sec else elapsed
+
         missing = [q for q in questions if q['is_required']
                    and not answers.get(str(q['id'])) and answers.get(str(q['id'])) != 0]
-        if missing:
+        if missing and not timed_out:
             raise HTTPException(status_code=400, detail='아직 풀지 않은 문제가 있어요.')
 
         score, detail = grade_answers(questions, answers)
@@ -2131,13 +2266,14 @@ def public_submit(token: str, payload: PublicSubmit):
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
             (deployment['id'], student_row['RowId'] if student_row else None, student_name,
              1 if student_row is None else 0, now,
-             max(0, min(7200, _as_int(payload.duration_sec, 0))), score, max_score,
+             duration_sec, score, max_score,
              json.dumps(answers, ensure_ascii=False), json.dumps(detail, ensure_ascii=False),
              exam_date or date.today().isoformat(), _deployment_version_id(deployment)),
         )
         conn.commit()
         return {'ok': True, 'submitted_at': now, 'student_name': student_name,
-                'exam_date': exam_date or date.today().isoformat()}
+                'exam_date': exam_date or date.today().isoformat(), 'timed_out': timed_out,
+                'duration_sec': duration_sec}
     finally:
         conn.close()
 
@@ -2181,6 +2317,7 @@ class ImportPayload(BaseModel):
     book_title: str = Field('', max_length=300)
     level_label: str = Field('', max_length=30)
     note: str = Field('', max_length=1000)
+    time_limit_minutes: Optional[int] = None
     source_file_id: str = Field('', max_length=200)
     source_file_name: str = Field('', max_length=300)
     source_url: str = Field('', max_length=1000)
@@ -2240,6 +2377,9 @@ def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
                 if str(value or '').strip():
                     fields.append('%s = ?' % column)
                     params.append(_clean_text(value, limit))
+            if meta.get('time_limit_minutes'):
+                fields.append('TimeLimitMinutes = ?')
+                params.append(_normalize_time_limit(meta.get('time_limit_minutes')))
             params.append(set_id)
             conn.execute('UPDATE QuizSets SET ' + ', '.join(fields) + ' WHERE id = ?', params)
         else:
@@ -2247,11 +2387,12 @@ def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
                      or '새 문제지')
             cursor = conn.execute(
                 '''INSERT INTO QuizSets (BookId, BookTitle, Title, LevelLabel, SectionsJson, Note,
-                                        SourceFileId, SourceFileName, SourceUrl,
+                                        TimeLimitMinutes, SourceFileId, SourceFileName, SourceUrl,
                                         CreatedBy, UpdatedBy, CreatedAt, UpdatedAt)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (book_row['Id'] if book_row else None, book_title, title,
                  _clean_text(meta.get('level_label'), 30), '[]', _clean_text(meta.get('note'), 1000),
+                 _normalize_time_limit(meta.get('time_limit_minutes')),
                  _clean_text(meta.get('source_file_id'), 200),
                  _clean_text(meta.get('source_file_name'), 300),
                  _clean_text(meta.get('source_url'), 1000),
@@ -2307,6 +2448,7 @@ def import_quiz(payload: ImportPayload, current_user: Dict[str, Any] = Depends(g
         'book_title': payload.book_title,
         'level_label': payload.level_label,
         'note': payload.note,
+        'time_limit_minutes': payload.time_limit_minutes,
         'source_file_id': payload.source_file_id,
         'source_file_name': payload.source_file_name,
         'source_url': payload.source_url,
