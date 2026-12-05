@@ -19,7 +19,9 @@
         usages: [],
         resultsDeploymentId: null,
         source: [],
-        books: []
+        books: [],
+        versions: [],
+        anonymous: { items: [], total: 0, page: 1, limit: 30, selected: [] }
     };
 
     function el(id) { return document.getElementById(id); }
@@ -148,7 +150,7 @@
         use.type = 'button';
         use.addEventListener('click', function () { go('quiz-deploy', { setId: item.id, classId: null }); });
         actions.appendChild(use);
-        if (item.use_count) {
+        if (item.use_count || item.deployment_count) {
             var resultButton = make('button', 'btn btn-sm btn-outline', '결과');
             resultButton.type = 'button';
             resultButton.addEventListener('click', function () {
@@ -189,6 +191,7 @@
             renderBookBadge(data);
             el('quiz-editor-level').value = data.level_label || '';
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
+            renderVersionBadge(data);
             renderTree();
             renderSource();
             if (state.questionId) {
@@ -579,6 +582,7 @@
         return api('/api/user/quizzes/' + state.setId).then(function (data) {
             state.set = data;
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
+            renderVersionBadge(data);
             renderTree();
             renderSource();
             renderBookBadge(data);
@@ -776,13 +780,29 @@
         }).catch(function (error) { notify(error.message); });
     }
 
+    /* 수업에 내지 않고 이름·시험 일자만 적고 풀 수 있는 링크를 만든다.
+       명단에 없는 사람(새 학생·체험 응시)의 결과는 익명 시험 기록에 남긴다. */
+    function startOpenDeploy() {
+        if (!state.setId) { go('quiz-list'); return; }
+        api('/api/user/quizzes/' + state.setId + '/open', {
+            method: 'POST',
+            body: JSON.stringify({ class_id: 0, minutes: 120 })
+        }).then(function (deployment) {
+            state.deployment = Object.assign({}, deployment, { mode: 'open' });
+            go('quiz-live');
+        }).catch(function (error) { notify(error.message); });
+    }
+
     /* ------------------------------------------------------------ 교실 진행 */
 
     function loadLive() {
         if (!state.deployment) { go('quiz-list'); return; }
         stopTimers();
         var deployment = state.deployment;
-        el('quiz-live-title').textContent = (deployment.class_name || '') + ' · 수업 마무리';
+        var isOpen = deployment.mode === 'open';
+        el('quiz-live-title').textContent = isOpen
+            ? '익명 응시 링크'
+            : (deployment.class_name || '') + ' · 수업 마무리';
         el('quiz-live-sub').textContent = (state.set ? state.set.title : '') || '';
         el('quiz-live-url').textContent = deployment.url.replace(/^https?:\/\//, '');
         var qr = el('quiz-qr');
@@ -800,9 +820,10 @@
     function refreshLive() {
         if (!state.deployment) return;
         api('/api/user/quiz-deployments/' + state.deployment.id).then(function (data) {
+            var total = data.total_count || data.student_count || 0;
             el('quiz-live-count').textContent = String(data.submitted);
-            el('quiz-live-total').textContent = '/ ' + (data.total_count || data.student_count || 0);
-            var percent = (data.total_count || data.student_count) ? Math.round((data.submitted / (data.total_count || data.student_count)) * 100) : 0;
+            el('quiz-live-total').textContent = data.mode === 'open' ? '명' : '/ ' + total;
+            var percent = total ? Math.round((data.submitted / total) * 100) : 0;
             el('quiz-live-progress').style.width = percent + '%';
             var roster = el('quiz-live-roster');
             roster.innerHTML = '';
@@ -892,9 +913,11 @@
     }
 
     function deploymentLabel(item) {
-        var where = item.class_id > 0 ? (item.class_name || '수업') : '테스트 풀기';
+        var where = item.mode === 'open' ? '익명 응시'
+            : (item.class_id > 0 ? (item.class_name || '수업') : '테스트 풀기');
         var who = isStaff() ? deploymentTeacher(item) : '';
-        return shortDateTime(item.created_at) + (who ? ' · ' + who : '') + ' · ' + where
+        var version = item.version_no ? ' · ' + item.version_no + '차 버전' : '';
+        return shortDateTime(item.created_at) + (who ? ' · ' + who : '') + ' · ' + where + version
             + ' · 제출 ' + (item.attempts || 0) + '건';
     }
 
@@ -929,7 +952,9 @@
                 })[0])
                 : '';
             el('quiz-results-sub').textContent = (data.class_name || '') + (owner ? ' · ' + owner : '')
-                + ' · ' + formatDateTime(data.created_at) + ' · 만점 ' + data.max_score + '점';
+                + ' · ' + formatDateTime(data.created_at) + ' · 만점 ' + data.max_score + '점'
+                + (data.version_no ? ' · ' + data.version_no + '차 버전 ' + data.question_count + '문항' : '');
+            renderResultsVersionNote(data);
             var total = (data.student_count || 0) + (data.anonymous_count || 0);
             el('quiz-stat-submitted').textContent = data.submitted + ' / ' + total;
             el('quiz-stat-average').textContent = data.average + ' / ' + data.max_score;
@@ -948,6 +973,9 @@
                 var nameCell = make('td', 'quiz-name-cell');
                 nameCell.appendChild(make('span', null, student.name));
                 if (student.anonymous) nameCell.appendChild(make('span', 'quiz-status anon', '익명'));
+                if (student.anonymous && student.exam_date) {
+                    nameCell.appendChild(make('small', 'quiz-anon-meta', ' · ' + student.exam_date));
+                }
                 tr.appendChild(nameCell);
                 tr.appendChild(make('td', null, student.submitted_at ? formatDateTime(student.submitted_at) : '-'));
                 tr.appendChild(make('td', null, student.submitted ? formatDuration(student.duration_sec) : '-'));
@@ -992,18 +1020,45 @@
         }).catch(function (error) { notify(error.message); });
     }
 
+    /* 결과를 남긴 뒤에 문제를 늘리거나 줄였으면, 결과가 그때 버전을 보여 준다는 것을 알린다. */
+    function renderResultsVersionNote(data) {
+        var note = el('quiz-results-version-note');
+        if (!note) return;
+        var parts = [];
+        if (data.version_no) {
+            parts.push('이 결과는 낼 때의 ' + data.version_no + '차 버전(' + data.question_count + '문항) 기준입니다.');
+        }
+        if (data.questions_changed || (data.version_no && data.current_question_count !== data.question_count)) {
+            parts.push('지금 문제지는 ' + data.current_question_count + '문항'
+                + (data.current_version_no ? ' · ' + data.current_version_no + '차 버전' : '') + '이라, 다시 내면 새 버전으로 남습니다.');
+        }
+        note.textContent = parts.join(' ');
+        note.classList.toggle('hidden', !parts.length);
+    }
+
     function openAttempt(attemptId, name) {
         api('/api/user/quiz-deployments/' + state.deployment.id + '/attempts/' + attemptId).then(function (data) {
             el('quiz-attempt-title').textContent = (data.student_name || name) + ' 응답';
             el('quiz-attempt-sub').textContent = '제출 ' + formatDateTime(data.submitted_at)
                 + ' · 풀기 시간 ' + formatDuration(data.duration_sec)
                 + ' · 점수 ' + data.score + '/' + data.max_score;
+            var meta = el('quiz-attempt-meta');
+            if (meta) {
+                var metaParts = [];
+                if (data.exam_date) metaParts.push('시험 일자 ' + data.exam_date);
+                if (data.version_no) metaParts.push(data.version_no + '차 버전 기준');
+                if (data.linked_student_name) metaParts.push('연결된 학생 ' + data.linked_student_name);
+                meta.textContent = metaParts.join(' · ');
+            }
             var body = el('quiz-attempt-body');
             body.innerHTML = '';
             (data.questions || []).forEach(function (question, index) {
                 var item = make('div', 'quiz-attempt-item');
                 var head = make('div', 'quiz-attempt-head-row');
                 head.appendChild(make('b', null, (index + 1) + '. ' + question.prompt));
+                if (question.in_current_set === false) {
+                    head.appendChild(make('span', 'quiz-status none', '지금 문제지에 없음'));
+                }
                 if (question.correct === true) head.appendChild(make('span', 'quiz-status done', '정답'));
                 else if (question.correct === false) head.appendChild(make('span', 'quiz-status none', '오답'));
                 else head.appendChild(make('span', 'quiz-status none', '오답'));
@@ -1199,6 +1254,300 @@
         }).catch(function (error) { notify(error.message); });
     }
 
+    /* ------------------------------------------------------------ 문제 버전 */
+
+    function renderVersionBadge(data) {
+        var badge = el('quiz-version-badge');
+        if (badge) badge.textContent = String(data.version_no || 0);
+        var button = el('btn-quiz-versions');
+        if (!button) return;
+        if (!data.version_no) button.title = '아직 낸 적이 없어 버전이 없습니다.';
+        else if (data.has_unversioned_changes) {
+            button.title = '문항을 고쳤습니다. 다시 내면 ' + (data.version_no + 1) + '차 버전이 됩니다.';
+        } else {
+            button.title = '마지막으로 낸 ' + data.version_no + '차 버전과 문항이 같습니다.';
+        }
+    }
+
+    function openVersions() {
+        if (!state.setId) { go('quiz-list'); return; }
+        var dialog = el('quiz-versions-dialog');
+        var list = el('quiz-versions-list');
+        var note = el('quiz-versions-note');
+        list.textContent = '불러오는 중…';
+        if (note) note.textContent = '';
+        api('/api/user/quizzes/' + state.setId + '/versions').then(function (data) {
+            state.versions = data.items || [];
+            list.innerHTML = '';
+            var latest = state.versions[0];
+            if (note) {
+                if (data.changed_since_latest) {
+                    note.textContent = '지금 문제지는 ' + data.question_count + '문항입니다. 마지막 버전과 문항이 달라, 다시 내면 '
+                        + ((latest ? latest.version_no : 0) + 1) + '차 버전으로 남습니다.';
+                } else if (!latest) {
+                    note.textContent = '아직 낸 적이 없어 버전이 없습니다. 배포하면 그때의 문항이 1차 버전으로 남습니다.';
+                }
+            }
+            if (!state.versions.length) {
+                list.appendChild(make('div', 'quiz-empty', '버전이 없습니다.'));
+            }
+            state.versions.forEach(function (item) {
+                var row = make('div', 'quiz-version-item');
+                var head = make('div', 'quiz-version-head');
+                head.appendChild(make('b', null, item.version_no + '차 버전'));
+                if (item.is_latest) head.appendChild(make('span', 'quiz-status done', '최근'));
+                row.appendChild(head);
+                row.appendChild(make('div', 'quiz-version-meta',
+                    '문항 ' + item.question_count + '개 · 만점 ' + item.max_score + '점 · '
+                    + formatDateTime(item.created_at) + ' · 배포 ' + item.deployment_count + '회'));
+                list.appendChild(row);
+            });
+            if (dialog && dialog.showModal && !dialog.open) dialog.showModal();
+        }).catch(function (error) { notify(error.message); });
+    }
+
+    /* ------------------------------------------------------------ 익명 시험 기록 */
+
+    function anonymousFilters() {
+        return {
+            q: (el('quiz-anon-q') || {}).value || '',
+            date_from: (el('quiz-anon-from') || {}).value || '',
+            date_to: (el('quiz-anon-to') || {}).value || '',
+            set_id: (el('quiz-anon-set') || {}).value || '',
+            linked: (el('quiz-anon-linked') || {}).value || ''
+        };
+    }
+
+    function fillAnonymousSets() {
+        var select = el('quiz-anon-set');
+        if (!select || select.dataset.filled === '1') return;
+        api('/api/user/quizzes').then(function (data) {
+            (data.items || []).forEach(function (item) {
+                var option = make('option', null, item.title);
+                option.value = String(item.id);
+                select.appendChild(option);
+            });
+            select.dataset.filled = '1';
+        }).catch(function () {});
+    }
+
+    function loadAnonymous(page) {
+        stopTimers();
+        fillAnonymousSets();
+        if (page) state.anonymous.page = page;
+        if (!state.anonymous.page) state.anonymous.page = 1;
+        state.anonymous.selected = [];
+        var filters = anonymousFilters();
+        var query = '?page=' + state.anonymous.page + '&limit=' + state.anonymous.limit
+            + '&q=' + encodeURIComponent(filters.q.trim())
+            + '&date_from=' + encodeURIComponent(filters.date_from)
+            + '&date_to=' + encodeURIComponent(filters.date_to)
+            + '&linked=' + encodeURIComponent(filters.linked)
+            + (filters.set_id ? '&set_id=' + encodeURIComponent(filters.set_id) : '');
+        var body = el('quiz-anon-body');
+        if (body) body.innerHTML = '<tr><td colspan="8" class="quiz-empty">불러오는 중입니다…</td></tr>';
+        api('/api/user/quiz-anonymous' + query).then(function (data) {
+            state.anonymous.items = data.items || [];
+            state.anonymous.total = data.total || 0;
+            renderAnonymous();
+        }).catch(function (error) {
+            if (body) {
+                body.innerHTML = '<tr><td colspan="8" class="quiz-empty">' + error.message + '</td></tr>';
+            }
+        });
+    }
+
+    function syncAnonymousSelection() {
+        var button = el('btn-quiz-anon-link');
+        if (button) {
+            var count = state.anonymous.selected.length;
+            button.disabled = !count;
+            button.textContent = count ? '선택한 ' + count + '건 학생에 연결' : '선택한 기록 연결';
+        }
+        var all = el('quiz-anon-check-all');
+        if (all) {
+            var linkable = (state.anonymous.items || []).filter(function (item) {
+                return !item.linked_student_row_id;
+            }).length;
+            all.checked = !!linkable && state.anonymous.selected.length === linkable;
+        }
+    }
+
+    function toggleAnonymousItem(attemptId, checked) {
+        var selected = state.anonymous.selected.filter(function (id) { return id !== attemptId; });
+        if (checked) selected.push(attemptId);
+        state.anonymous.selected = selected;
+        syncAnonymousSelection();
+    }
+
+    function renderAnonymous() {
+        var body = el('quiz-anon-body');
+        if (!body) return;
+        var items = state.anonymous.items || [];
+        body.innerHTML = '';
+        if (!items.length) {
+            body.innerHTML = '<tr><td colspan="8" class="quiz-empty">조건에 맞는 익명 시험 기록이 없습니다.</td></tr>';
+        }
+        items.forEach(function (item) {
+            var tr = make('tr');
+            var selectCell = make('td', 'quiz-col-select');
+            if (!item.linked_student_row_id) {
+                var checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.className = 'quiz-anon-check';
+                checkbox.setAttribute('aria-label', item.name + ' 익명 시험 기록 선택');
+                checkbox.addEventListener('change', function () {
+                    toggleAnonymousItem(item.attempt_id, checkbox.checked);
+                });
+                selectCell.appendChild(checkbox);
+            }
+            tr.appendChild(selectCell);
+            tr.appendChild(make('td', 'quiz-name-cell', item.name));
+            tr.appendChild(make('td', null, item.exam_date || '-'));
+            var setCell = make('td');
+            setCell.appendChild(make('span', null, item.set_title || ''));
+            if (item.book_title) setCell.appendChild(make('small', 'quiz-anon-meta', ' · ' + item.book_title));
+            tr.appendChild(setCell);
+            tr.appendChild(make('td', null, (item.score || 0) + ' / ' + (item.max_score || 0)));
+            var submitted = make('td', null, formatDateTime(item.submitted_at));
+            if (item.version_no) submitted.title = item.version_no + '차 버전 기준';
+            tr.appendChild(submitted);
+            var linked = make('td');
+            if (item.linked_student_row_id) {
+                linked.appendChild(make('span', 'badge badge-success', item.linked_student_name || '학생'));
+            } else {
+                linked.appendChild(make('span', 'text-muted', '연결 안 됨'));
+            }
+            tr.appendChild(linked);
+            var actions = make('td', 'quiz-row-actions');
+            var view = make('button', 'btn btn-sm btn-outline', '응답 보기');
+            view.type = 'button';
+            view.addEventListener('click', function () {
+                state.deployment = { id: item.deployment_id, class_name: item.class_name || '' };
+                openAttempt(item.attempt_id, item.name);
+            });
+            actions.appendChild(view);
+            if (item.linked_student_row_id) {
+                var unlink = make('button', 'btn btn-sm btn-outline', '연결 해제');
+                unlink.type = 'button';
+                unlink.addEventListener('click', function () { unlinkAttempt(item); });
+                actions.appendChild(unlink);
+            } else {
+                var link = make('button', 'btn btn-sm btn-primary', '학생 연결');
+                link.type = 'button';
+                link.addEventListener('click', function () {
+                    openStudentPicker('익명 시험 기록 연결', item.name + ' · ' + (item.exam_date || '')
+                        + ' · ' + (item.set_title || ''), function (student) {
+                            linkAttempts([item.attempt_id], student);
+                        });
+                });
+                actions.appendChild(link);
+            }
+            tr.appendChild(actions);
+            body.appendChild(tr);
+        });
+        var count = el('quiz-anon-count');
+        if (count) count.textContent = '총 ' + state.anonymous.total + '건';
+        var pages = Math.max(1, Math.ceil(state.anonymous.total / state.anonymous.limit));
+        var pageLabel = el('quiz-anon-page');
+        if (pageLabel) pageLabel.textContent = state.anonymous.page + ' / ' + pages;
+        var prev = el('btn-quiz-anon-prev');
+        var next = el('btn-quiz-anon-next');
+        if (prev) prev.disabled = state.anonymous.page <= 1;
+        if (next) next.disabled = state.anonymous.page >= pages;
+        syncAnonymousSelection();
+    }
+
+    function linkAttempts(attemptIds, student) {
+        if (!attemptIds || !attemptIds.length) { notify('연결할 기록을 골라 주세요.'); return; }
+        api('/api/user/quiz-anonymous/link', {
+            method: 'POST',
+            body: JSON.stringify({ student_row_id: student.row_id, attempt_ids: attemptIds })
+        }).then(function (data) {
+            notify((data.student_name || student.name || '학생') + '에 익명 시험 기록 '
+                + (data.linked || 0) + '건을 연결했습니다.');
+            loadAnonymous();
+        }).catch(function (error) { notify(error.message); });
+    }
+
+    function unlinkAttempt(item) {
+        api('/api/user/quiz-anonymous/unlink', {
+            method: 'POST',
+            body: JSON.stringify({ attempt_ids: [item.attempt_id] })
+        }).then(function () {
+            notify('연결을 해제했습니다. 익명 시험 기록은 그대로 남아 있습니다.');
+            loadAnonymous();
+        }).catch(function (error) { notify(error.message); });
+    }
+
+    /* 학생을 이름으로 찾아 고르는 작은 창. 익명 기록 화면과 학생 등록이 같이 쓴다. */
+    function openStudentPicker(title, description, onPick) {
+        var dialog = document.createElement('dialog');
+        dialog.className = 'quiz-student-picker';
+        var head = make('div', 'quiz-attempt-head');
+        var titleBox = make('div');
+        titleBox.appendChild(make('h3', null, title));
+        titleBox.appendChild(make('p', 'text-muted', description || ''));
+        head.appendChild(titleBox);
+        var close = make('button', 'btn btn-outline', '닫기');
+        close.type = 'button';
+        close.addEventListener('click', function () { dialog.close(); });
+        head.appendChild(close);
+        dialog.appendChild(head);
+
+        var body = make('div', 'quiz-import-body');
+        var searchRow = make('div', 'quiz-source-search');
+        var search = document.createElement('input');
+        search.type = 'search';
+        search.className = 'form-control';
+        search.placeholder = '학생 이름으로 찾기';
+        searchRow.appendChild(search);
+        var searchButton = make('button', 'btn btn-sm btn-primary', '찾기');
+        searchButton.type = 'button';
+        searchButton.addEventListener('click', runSearch);
+        searchRow.appendChild(searchButton);
+        body.appendChild(searchRow);
+        var results = make('div', 'quiz-link-results');
+        results.textContent = '학생 이름을 입력해 주세요.';
+        body.appendChild(results);
+        dialog.appendChild(body);
+        document.body.appendChild(dialog);
+        dialog.addEventListener('close', function () { dialog.remove(); });
+
+        function runSearch() {
+            var query = search.value.trim();
+            if (!query) { results.textContent = '학생 이름을 입력해 주세요.'; return; }
+            results.textContent = '찾는 중…';
+            api('/api/user/students/search?q=' + encodeURIComponent(query)
+                + '&include_ended=true&limit=20').then(function (data) {
+                var students = data.students || [];
+                results.innerHTML = '';
+                if (!students.length) {
+                    results.textContent = '찾는 학생이 없습니다. 먼저 학생을 등록해 주세요.';
+                    return;
+                }
+                students.forEach(function (student) {
+                    var button = make('button', 'quiz-link-result');
+                    button.type = 'button';
+                    button.appendChild(make('b', null, student.Name || '이름 없음'));
+                    button.appendChild(make('span', null, [student.Grade, student.School,
+                        Number(student.IsClassEnded) ? '수업 종료' : ''].filter(Boolean).join(' · ')));
+                    button.addEventListener('click', function () {
+                        dialog.close();
+                        onPick({ row_id: student.row_id, name: student.Name || '' });
+                    });
+                    results.appendChild(button);
+                });
+            }).catch(function (error) { results.textContent = error.message; });
+        }
+
+        search.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') { event.preventDefault(); runSearch(); }
+        });
+        if (dialog.showModal) dialog.showModal();
+        search.focus();
+    }
+
     function bind() {
         var newButton = el('btn-quiz-new');
         if (newButton) newButton.addEventListener('click', createQuiz);
@@ -1297,6 +1646,8 @@
         el('quiz-deploy-back').addEventListener('click', function () { go('quiz-list'); });
         el('quiz-class-search').addEventListener('input', renderClassList);
         el('btn-quiz-start-deploy').addEventListener('click', startDeploy);
+        var openButton = el('btn-quiz-start-open');
+        if (openButton) openButton.addEventListener('click', startOpenDeploy);
 
         el('btn-quiz-close-live').addEventListener('click', closeLive);
         el('btn-quiz-live-results').addEventListener('click', function () { go('quiz-results'); });
@@ -1319,6 +1670,45 @@
             var dialog = el('quiz-attempt-dialog');
             if (dialog) dialog.close();
         });
+
+        var versionButton = el('btn-quiz-versions');
+        if (versionButton) versionButton.addEventListener('click', openVersions);
+        var versionClose = el('quiz-versions-close');
+        if (versionClose) versionClose.addEventListener('click', function () {
+            var dialog = el('quiz-versions-dialog');
+            if (dialog) dialog.close();
+        });
+
+        var anonFilter = el('quiz-anon-filter');
+        if (anonFilter) anonFilter.addEventListener('submit', function (event) {
+            event.preventDefault();
+            loadAnonymous(1);
+        });
+        var anonPrev = el('btn-quiz-anon-prev');
+        if (anonPrev) anonPrev.addEventListener('click', function () {
+            if (state.anonymous.page > 1) loadAnonymous(state.anonymous.page - 1);
+        });
+        var anonNext = el('btn-quiz-anon-next');
+        if (anonNext) anonNext.addEventListener('click', function () {
+            loadAnonymous(state.anonymous.page + 1);
+        });
+        var anonCheckAll = el('quiz-anon-check-all');
+        if (anonCheckAll) anonCheckAll.addEventListener('change', function () {
+            state.anonymous.selected = anonCheckAll.checked
+                ? (state.anonymous.items || []).filter(function (item) { return !item.linked_student_row_id; })
+                    .map(function (item) { return item.attempt_id; })
+                : [];
+            var boxes = document.querySelectorAll('#quiz-anon-body .quiz-anon-check');
+            Array.prototype.forEach.call(boxes, function (box) { box.checked = anonCheckAll.checked; });
+            syncAnonymousSelection();
+        });
+        var anonLink = el('btn-quiz-anon-link');
+        if (anonLink) anonLink.addEventListener('click', function () {
+            var ids = (state.anonymous.selected || []).slice();
+            if (!ids.length) { notify('연결할 기록을 골라 주세요.'); return; }
+            openStudentPicker('익명 시험 기록 연결', '선택한 ' + ids.length + '건을 연결할 학생을 찾아 주세요.',
+                function (student) { linkAttempts(ids, student); });
+        });
     }
 
     /* 역할을 먼저 확인해야 편집·삭제 버튼을 올바르게 그린다.
@@ -1339,6 +1729,7 @@
         else if (view === 'quiz-deploy') loadDeploy();
         else if (view === 'quiz-live') loadLive();
         else if (view === 'quiz-results') loadResults();
+        else if (view === 'quiz-anonymous') loadAnonymous(1);
     }
 
     function open(view) {

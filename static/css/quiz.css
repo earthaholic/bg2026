@@ -142,6 +142,13 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .q-anon { display: block; width: 100%; text-align: center; font-size: 12.5px; color: var(--q-blue);
     margin-top: 14px; text-decoration: underline; text-underline-offset: 3px; }
 
+/* 익명 응시 등록 (이름·시험 일자) */
+.q-anon-form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding: 16px;
+    background: #fff; border: 1.5px solid var(--q-line); border-radius: 16px; }
+.q-anon-note { font-size: 12px; color: var(--q-dim); line-height: 1.6; margin: 0; }
+.q-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: #475569; }
+.q-field .q-input { height: 50px; font-size: 15px; }
+
 /* 완료 */
 .q-done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
     text-align: center; padding: 28px 22px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch;

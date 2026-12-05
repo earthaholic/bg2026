@@ -217,3 +217,41 @@
 
 .quiz-phone-blank { display: inline-block; min-width: 52px; height: 1.05em; margin: 0 4px;
     border-bottom: 2px solid #2563eb; vertical-align: -0.15em; }
+
+/* 익명 응시 링크 만들기 */
+.quiz-open-box { margin-top: .6rem; padding-top: .6rem; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: .35rem; }
+.quiz-open-btn { width: 100%; }
+
+/* 익명 시험 기록 */
+#view-quiz-anonymous .quiz-anon-filter { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: .75rem; align-items: end; }
+#view-quiz-anonymous .quiz-anon-filter .form-control { min-width: 0; }
+#view-quiz-anonymous .quiz-col-select { width: 42px; text-align: center; }
+#view-quiz-anonymous .results-bar { display: flex; align-items: center; gap: .5rem; }
+#view-quiz-anonymous .modern-table td, #view-quiz-anonymous .modern-table th { white-space: nowrap; }
+.quiz-anon-meta { color: var(--text-dim); font-size: .72rem; }
+.quiz-anon-check { width: 16px; height: 16px; }
+@media (max-width: 1100px) {
+    #view-quiz-anonymous .quiz-anon-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+    #view-quiz-anonymous .quiz-anon-filter { grid-template-columns: 1fr; }
+}
+
+/* 문제 버전 */
+.quiz-results-version-note { margin: -.25rem 0 0; font-size: .74rem; line-height: 1.6; color: var(--text-muted); }
+.quiz-version-list { display: flex; flex-direction: column; gap: .4rem; max-height: 380px; overflow-y: auto; }
+.quiz-version-item { padding: .6rem .7rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card-hover); }
+.quiz-version-head { display: flex; align-items: center; gap: .4rem; }
+.quiz-version-head b { font-size: .82rem; color: var(--text-main); }
+.quiz-version-meta { margin-top: .2rem; font-size: .72rem; color: var(--text-dim); }
+#quiz-versions-dialog { position: fixed; inset: 0; margin: auto; height: fit-content; width: min(560px, 92vw); max-height: 84vh; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-dark); color: var(--text-main); padding: 0; overflow: auto; }
+#quiz-versions-dialog::backdrop { background: rgba(2, 6, 23, .6); }
+
+/* 학생 고르기 (익명 기록 연결) */
+.quiz-student-picker { position: fixed; inset: 0; margin: auto; height: fit-content; width: min(520px, 92vw); max-height: 80vh; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-dark); color: var(--text-main); padding: 0; overflow: auto; }
+.quiz-student-picker::backdrop { background: rgba(2, 6, 23, .6); }
+.quiz-link-results { display: flex; flex-direction: column; gap: .3rem; max-height: 320px; overflow-y: auto; }
+.quiz-link-result { display: flex; flex-direction: column; gap: .15rem; padding: .55rem .7rem; text-align: left; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card-hover); color: var(--text-muted); cursor: pointer; }
+.quiz-link-result:hover { border-color: var(--primary); }
+.quiz-link-result b { font-size: .82rem; color: var(--text-main); }
+.quiz-link-result span { font-size: .7rem; color: var(--text-dim); }

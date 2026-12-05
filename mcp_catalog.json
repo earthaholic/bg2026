@@ -644,6 +644,104 @@
     "encoding": "none"
   },
   {
+    "name": "read_list_quiz_versions",
+    "method": "GET",
+    "path": "/api/user/quizzes/{set_id}/versions",
+    "description": "조회 전용: /api/user/quizzes/{set_id}/versions. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 낼 때마다 남긴 문제 버전을 최근 순으로 보여 준다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "set_id": {
+          "type": "integer",
+          "title": "Set Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "set_id"
+      ]
+    },
+    "locations": {
+      "set_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_list_anonymous_attempts",
+    "method": "GET",
+    "path": "/api/user/quiz-anonymous",
+    "description": "조회 전용: /api/user/quiz-anonymous. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 익명으로 낸 시험 기록을 기한 없이 보관해 두고 골라 본다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "default": "",
+          "title": "Q"
+        },
+        "date_from": {
+          "type": "string",
+          "default": "",
+          "title": "Date From"
+        },
+        "date_to": {
+          "type": "string",
+          "default": "",
+          "title": "Date To"
+        },
+        "set_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Set Id"
+        },
+        "linked": {
+          "type": "string",
+          "default": "",
+          "title": "Linked"
+        },
+        "student_row_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Student Row Id"
+        },
+        "page": {
+          "type": "integer",
+          "default": 1,
+          "title": "Page"
+        },
+        "limit": {
+          "type": "integer",
+          "default": 30,
+          "title": "Limit"
+        }
+      },
+      "additionalProperties": false
+    },
+    "locations": {
+      "q": "query",
+      "date_from": "query",
+      "date_to": "query",
+      "set_id": "query",
+      "linked": "query",
+      "student_row_id": "query",
+      "page": "query",
+      "limit": "query"
+    },
+    "encoding": "none"
+  },
+  {
     "name": "read_search_drive_material",
     "method": "GET",
     "path": "/api/user/quizzes/drive/files",

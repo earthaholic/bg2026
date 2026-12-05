@@ -120,25 +120,29 @@ class QuizFlowTests(unittest.TestCase):
     def test_anonymous_submit_keeps_duration(self):
         choice_id, order_id = [item[0] for item in self.questions()]
         quiz.public_submit(self.token, quiz.PublicSubmit(
-            anonymous=True, student_name='익명', duration_sec=95,
+            anonymous=True, student_name='체험 학생', exam_date='2026-11-30', duration_sec=95,
             answers={str(choice_id): 0, str(order_id): ['가', '나', '다']},
         ))
         attempt = self.conn.execute('SELECT * FROM QuizAttempts').fetchone()
         self.assertEqual(attempt['IsAnonymous'], 1)
         self.assertEqual(attempt['DurationSec'], 95)
         self.assertEqual(attempt['AutoScore'], 3)
+        # 익명 응시는 이름과 시험 일자로만 등록된다.
+        self.assertEqual(attempt['StudentName'], '체험 학생')
+        self.assertEqual(attempt['ExamDate'], '2026-11-30')
 
     def test_anonymous_attempt_shows_in_results(self):
         choice_id, order_id = [item[0] for item in self.questions()]
         quiz.public_submit(self.token, quiz.PublicSubmit(
-            anonymous=True, duration_sec=125,
+            anonymous=True, student_name='체험 학생', exam_date='2026-11-30', duration_sec=125,
             answers={str(choice_id): 1, str(order_id): ['가', '나', '다']},
         ))
         results = quiz.deployment_results(self.deployment_id, current_user=STAFF)
         names = [row['name'] for row in results['students']]
-        self.assertEqual(names, ['가 학생', '나 학생', '익명 1'])
+        self.assertEqual(names, ['가 학생', '나 학생', '체험 학생'])
         anonymous = results['students'][2]
         self.assertTrue(anonymous['anonymous'])
+        self.assertEqual(anonymous['exam_date'], '2026-11-30')
         self.assertEqual(anonymous['duration_sec'], 125)
         self.assertEqual(anonymous['score'], 2)
         self.assertEqual(results['anonymous_count'], 1)
@@ -153,14 +157,24 @@ class QuizFlowTests(unittest.TestCase):
     def test_attempt_detail_opens_by_attempt_id(self):
         choice_id, order_id = [item[0] for item in self.questions()]
         quiz.public_submit(self.token, quiz.PublicSubmit(
-            anonymous=True, duration_sec=61,
+            anonymous=True, student_name='체험 학생', exam_date='2026-11-30', duration_sec=61,
             answers={str(choice_id): 0, str(order_id): ['가', '나', '다']},
         ))
         attempt_id = self.conn.execute('SELECT id FROM QuizAttempts').fetchone()[0]
         detail = quiz.attempt_detail(self.deployment_id, attempt_id, current_user=STAFF)
-        self.assertEqual(detail['student_name'], '익명 1')
+        self.assertEqual(detail['student_name'], '체험 학생')
+        self.assertEqual(detail['exam_date'], '2026-11-30')
         self.assertEqual(detail['duration_sec'], 61)
         self.assertTrue(detail['anonymous'])
+
+    def test_anonymous_submit_requires_name_and_exam_date(self):
+        with self.assertRaises(HTTPException) as caught:
+            quiz.public_submit(self.token, quiz.PublicSubmit(anonymous=True, duration_sec=10,
+                                                            answers={}))
+        self.assertEqual(caught.exception.status_code, 400)
+        with self.assertRaises(HTTPException):
+            quiz.public_submit(self.token, quiz.PublicSubmit(
+                anonymous=True, student_name='체험 학생', exam_date='2999-01-01', answers={}))
 
     def test_named_student_submit_shows_in_roster_order(self):
         choice_id, order_id = [item[0] for item in self.questions()]

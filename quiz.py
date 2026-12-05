@@ -4,6 +4,7 @@
 배포는 수업 하나에 링크 하나이며, 학생은 로그인 없이 /q/{토큰}으로 들어와
 한 문항씩 풀고 제출한다. 정답은 학생 화면에 보여 주지 않는다.
 """
+import hashlib
 import json
 import random
 import secrets
@@ -31,7 +32,11 @@ TYPE_LABELS = {
 }
 # 짧은 답·서술형은 자동 채점이 안 되고 답안지에서도 읽을 거리가 적어 없앴다.
 RETIRED_TYPES = ('short', 'essay')
+STAFF_ROLES = ('admin', 'subadmin', 'manager')
 MAX_QUESTIONS = 60
+MAX_LINK_ATTEMPTS = 50
+LINK_CONFIRMATION = '익명 시험 기록 연결'
+UNLINK_CONFIRMATION = '익명 시험 기록 연결 해제'
 MAX_ANSWER_LENGTH = 2000
 DEFAULT_MINUTES = 20
 DAY_CODES = ('MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN')
@@ -105,7 +110,41 @@ def init_quiz_tables(connection=None):
           ON QuizAttempts(DeploymentId, StudentRowId) WHERE StudentRowId IS NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_quiz_attempt_deployment
           ON QuizAttempts(DeploymentId, id);
+        CREATE TABLE IF NOT EXISTS QuizVersions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          SetId INTEGER NOT NULL,
+          VersionNo INTEGER NOT NULL DEFAULT 1,
+          QuestionsJson TEXT NOT NULL DEFAULT '[]',
+          QuestionCount INTEGER NOT NULL DEFAULT 0,
+          MaxScore INTEGER NOT NULL DEFAULT 0,
+          ContentHash TEXT NOT NULL DEFAULT '',
+          CreatedBy TEXT NOT NULL DEFAULT '',
+          CreatedAt TEXT NOT NULL DEFAULT ''
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_versions_set
+          ON QuizVersions(SetId, VersionNo);
         ''')
+        # 배포 종류(class·preview·open)와 결과가 가리키는 문제 버전을 남긴다.
+        for column, definition in (
+            ('Mode', "TEXT NOT NULL DEFAULT ''"),
+            ('VersionId', 'INTEGER NOT NULL DEFAULT 0'),
+        ):
+            if column not in _table_columns(conn, 'QuizDeployments'):
+                conn.execute('ALTER TABLE QuizDeployments ADD COLUMN %s %s' % (column, definition))
+        # 응답에는 익명 시험 일자와 나중에 연결한 학생을 남긴다.
+        for column, definition in (
+            ('ExamDate', "TEXT NOT NULL DEFAULT ''"),
+            ('VersionId', 'INTEGER NOT NULL DEFAULT 0'),
+            ('LinkedStudentRowId', 'INTEGER'),
+            ('LinkedAt', "TEXT NOT NULL DEFAULT ''"),
+            ('LinkedBy', "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if column not in _table_columns(conn, 'QuizAttempts'):
+                conn.execute('ALTER TABLE QuizAttempts ADD COLUMN %s %s' % (column, definition))
+        conn.execute("UPDATE QuizDeployments SET Mode = CASE WHEN ClassId > 0 THEN 'class' ELSE 'preview' END "
+                     "WHERE Mode NOT IN ('class', 'preview', 'open')")
+        conn.execute("UPDATE QuizAttempts SET ExamDate = substr(SubmittedAt, 1, 10) "
+                     "WHERE ExamDate = '' AND SubmittedAt <> ''")
         # 봄결드라이브 자료를 근거로 만든 문제지인지 남긴다.
         for column in ('SourceFileId', 'SourceFileName', 'SourceUrl'):
             if column not in _table_columns(conn, 'QuizSets'):
@@ -342,9 +381,12 @@ def _set_row(conn, row) -> Dict[str, Any]:
     question_count = conn.execute(
         'SELECT COUNT(*) FROM QuizQuestions WHERE SetId = ?', (row['id'],)
     ).fetchone()[0]
-    used = conn.execute(
-        'SELECT COUNT(*) FROM QuizDeployments WHERE SetId = ? AND ClassId > 0', (row['id'],)
-    ).fetchone()[0]
+    # 수업에 낸 횟수와, 익명 응시·테스트까지 합친 배포 수를 함께 센다.
+    counts = conn.execute(
+        'SELECT COUNT(*) AS Total, '
+        'COALESCE(SUM(CASE WHEN ClassId > 0 THEN 1 ELSE 0 END), 0) AS Classes '
+        'FROM QuizDeployments WHERE SetId = ?', (row['id'],)
+    ).fetchone()
     return {
         'id': row['id'],
         'book_id': row['BookId'],
@@ -357,7 +399,8 @@ def _set_row(conn, row) -> Dict[str, Any]:
         'source_file_name': row['SourceFileName'] or '',
         'source_url': row['SourceUrl'] or '',
         'question_count': question_count,
-        'use_count': used,
+        'use_count': counts['Classes'] or 0,
+        'deployment_count': counts['Total'] or 0,
         'created_by': row['CreatedBy'],
         'updated_by': row['UpdatedBy'],
         'created_at': row['CreatedAt'],
@@ -387,6 +430,128 @@ def _question_rows(conn, set_id: int):
         'SELECT * FROM QuizQuestions WHERE SetId = ? ORDER BY OrderNo, id',
         (set_id,),
     ).fetchall()
+
+
+def _deployment_mode(row) -> str:
+    """배포 종류: class(수업) · preview(테스트 풀기) · open(익명 응시)."""
+    try:
+        mode = row['Mode'] or ''
+    except (IndexError, KeyError):
+        mode = ''
+    if mode in ('class', 'preview', 'open'):
+        return mode
+    return 'class' if (row['ClassId'] or 0) > 0 else 'preview'
+
+
+def _deployment_version_id(row) -> int:
+    try:
+        return _as_int(row['VersionId'])
+    except (IndexError, KeyError):
+        return 0
+
+
+def _version_hash(questions: List[Dict[str, Any]]) -> str:
+    """문항 내용이 같은지 비교하는 지문. 순서·문제·보기·정답·배점만 본다."""
+    raw = json.dumps([
+        [item.get('order_no'), item.get('type'), item.get('prompt'),
+         item.get('options'), item.get('answer'), item.get('points')]
+        for item in questions
+    ], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]
+
+
+def _snapshot_questions(conn, set_id: int) -> List[Dict[str, Any]]:
+    return [_question_row(item) for item in _question_rows(conn, set_id)]
+
+
+def _version_row(row) -> Dict[str, Any]:
+    return {
+        'id': row['id'],
+        'set_id': row['SetId'],
+        'version_no': row['VersionNo'],
+        'question_count': row['QuestionCount'],
+        'max_score': row['MaxScore'],
+        'created_by': row['CreatedBy'],
+        'created_at': row['CreatedAt'],
+    }
+
+
+def _latest_version(conn, set_id: int):
+    return conn.execute(
+        'SELECT * FROM QuizVersions WHERE SetId = ? ORDER BY VersionNo DESC LIMIT 1', (set_id,)
+    ).fetchone()
+
+
+def ensure_quiz_version(conn, set_id: int, current_user: Dict[str, Any]) -> Dict[str, Any]:
+    """낼 때의 문항을 버전으로 남긴다. 문항이 그대로면 최근 버전을 다시 쓴다.
+
+    응답은 이 버전을 가리키므로, 나중에 문제를 고치거나 지워도 지난 결과는 그대로 남는다.
+    """
+    questions = _snapshot_questions(conn, set_id)
+    if not questions:
+        raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
+    digest = _version_hash(questions)
+    latest = _latest_version(conn, set_id)
+    if latest is not None and latest['ContentHash'] == digest:
+        return _version_row(latest)
+    number = (latest['VersionNo'] + 1) if latest is not None else 1
+    cursor = conn.execute(
+        '''INSERT INTO QuizVersions (SetId, VersionNo, QuestionsJson, QuestionCount, MaxScore,
+               ContentHash, CreatedBy, CreatedAt)
+           VALUES (?,?,?,?,?,?,?,?)''',
+        (set_id, number, json.dumps(questions, ensure_ascii=False), len(questions),
+         max_score_of(questions), digest, current_user.get('username', ''), _iso()),
+    )
+    row = conn.execute('SELECT * FROM QuizVersions WHERE id = ?', (cursor.lastrowid,)).fetchone()
+    write_audit_log('QuizVersions', row['id'], 'INSERT', None,
+                    {'SetId': set_id, 'VersionNo': number, 'QuestionCount': len(questions)},
+                    None, current_user.get('username', ''), current_user.get('role', ''), connection=conn)
+    return _version_row(row)
+
+
+def _version_questions(conn, version_id) -> List[Dict[str, Any]]:
+    if not version_id:
+        return []
+    row = conn.execute('SELECT QuestionsJson FROM QuizVersions WHERE id = ?', (version_id,)).fetchone()
+    if not row:
+        return []
+    return _loads(row['QuestionsJson'], [])
+
+
+def _deployment_questions(conn, deployment):
+    """배포가 낸 시점의 문항을 돌려준다. 버전이 없는 옛 배포는 지금 문항을 쓴다."""
+    version_id = _deployment_version_id(deployment)
+    questions = _version_questions(conn, version_id)
+    if questions:
+        return version_id, questions
+    return 0, _snapshot_questions(conn, deployment['SetId'])
+
+
+def _normalize_exam_date(value: Any) -> str:
+    """시험 일자를 YYYY-MM-DD로 다듬는다. 비었거나 오늘 이후면 빈 값."""
+    text = _clean_text(value, 10)
+    if not text:
+        return ''
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        return ''
+    if day > date.today():
+        return ''
+    return day.isoformat()
+
+
+def _can_use_deployment(conn, user: Dict[str, Any], deployment) -> bool:
+    """이 배포(수업·테스트·익명 응시)를 보고 닫을 수 있는지."""
+    if user.get('role') in STAFF_ROLES:
+        return True
+    class_row = _class_row(conn, deployment['ClassId'])
+    if class_row:
+        return _can_use_class(user, class_row)
+    if _deployment_mode(deployment) == 'open':
+        # 익명 응시 링크는 staff 만 관리한다.
+        return False
+    return (deployment['TeacherUsername'] or '') == user.get('username')
 
 
 def _deployment_status(row, now: Optional[datetime] = None) -> str:
@@ -473,8 +638,15 @@ class PublicSubmit(BaseModel):
     student_id: Optional[int] = None
     student_name: str = Field('', max_length=60)
     anonymous: bool = False
+    exam_date: str = Field('', max_length=10)
     duration_sec: int = 0
     answers: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AnonymousLinkRequest(BaseModel):
+    student_row_id: Optional[int] = None
+    attempt_ids: List[int] = Field(default_factory=list)
+    confirmation: str = ''
 
 
 # ---------------------------------------------------------------- 문제지 CRUD
@@ -563,11 +735,20 @@ def get_quiz(set_id: int, current_user: Dict[str, Any] = Depends(get_current_use
             'id': item['id'],
             'class_id': item['ClassId'],
             'class_name': item['ClassName'],
+            'mode': _deployment_mode(item),
             'status': _deployment_status(item),
             'created_at': item['CreatedAt'],
             'closes_at': item['ClosesAt'],
             'attempts': item['Attempts'],
         } for item in usages]
+        latest = _latest_version(conn, set_id)
+        data['version_count'] = conn.execute(
+            'SELECT COUNT(*) FROM QuizVersions WHERE SetId = ?', (set_id,)
+        ).fetchone()[0]
+        data['version_no'] = latest['VersionNo'] if latest is not None else 0
+        data['has_unversioned_changes'] = bool(
+            latest is not None and latest['ContentHash'] != _version_hash(data['questions'])
+        )
         return data
     finally:
         conn.close()
@@ -585,26 +766,24 @@ def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_cur
         _require_set(conn, set_id)
         rows = conn.execute(
             '''SELECT d.*, (SELECT COUNT(*) FROM QuizAttempts a WHERE a.DeploymentId = d.id) AS Attempts,
-                      COALESCE(u.name, '') AS TeacherName
+                      COALESCE(u.name, '') AS TeacherName, COALESCE(v.VersionNo, 0) AS VersionNo
                FROM QuizDeployments d
                LEFT JOIN _app_users u ON u.username = d.TeacherUsername
+               LEFT JOIN QuizVersions v ON v.id = d.VersionId
                WHERE d.SetId = ? ORDER BY d.id DESC LIMIT 200''',
             (set_id,),
         ).fetchall()
         items = []
         for item in rows:
-            class_row = _class_row(conn, item['ClassId'])
-            if class_row and not _can_use_class(current_user, class_row):
+            if not _can_use_deployment(conn, current_user, item):
                 continue
-            if not class_row and current_user.get('role') not in ('admin', 'subadmin', 'manager'):
-                # 테스트 풀기는 만든 선생님만 본다.
-                if (item['TeacherUsername'] or '') != current_user.get('username'):
-                    continue
             items.append({
                 'id': item['id'],
                 'set_id': item['SetId'],
                 'class_id': item['ClassId'],
                 'class_name': item['ClassName'],
+                'mode': _deployment_mode(item),
+                'version_no': item['VersionNo'] or 0,
                 'teacher_username': item['TeacherUsername'] or '',
                 'teacher_name': item['TeacherName'] or '',
                 'status': _deployment_status(item),
@@ -707,6 +886,7 @@ def delete_quiz(set_id: int, force: bool = False,
                             {'SetId': set_id, 'removed_attempts': attempts}, None, None,
                             current_user['username'], current_user.get('role', ''), connection=conn)
         conn.execute('DELETE FROM QuizQuestions WHERE SetId = ?', (set_id,))
+        conn.execute('DELETE FROM QuizVersions WHERE SetId = ?', (set_id,))
         conn.execute('DELETE FROM QuizSets WHERE id = ?', (set_id,))
         write_audit_log('QuizSets', set_id, 'DELETE', before, None, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
@@ -964,19 +1144,21 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
         students = _class_students(conn, payload.class_id)
         if not students:
             raise HTTPException(status_code=400, detail='학생이 없는 수업에는 낼 수 없습니다.')
+        version = ensure_quiz_version(conn, set_id, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt)
-               VALUES (?,?,?,?,?,'active',?,?,?,?)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId)
+               VALUES (?,?,?,?,?,'active',?,?,?,?,'class',?)''',
             (set_id, payload.class_id, class_row['ClassName'], class_row['TeacherUsername'] or '',
              token, _iso(opened), _iso(opened + timedelta(minutes=minutes)),
-             current_user['username'], _iso(opened)),
+             current_user['username'], _iso(opened), version['id']),
         )
         deployment_id = cursor.lastrowid
         write_audit_log('QuizDeployments', deployment_id, 'INSERT', None,
-                        {'SetId': set_id, 'ClassId': payload.class_id, 'minutes': minutes},
+                        {'SetId': set_id, 'ClassId': payload.class_id, 'minutes': minutes,
+                         'VersionNo': version['version_no']},
                         None, current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -985,11 +1167,14 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
             'set_id': set_id,
             'class_id': payload.class_id,
             'class_name': class_row['ClassName'],
+            'mode': 'class',
             'token': token,
             'url': base + '/q/' + token,
             'closes_at': _iso(opened + timedelta(minutes=minutes)),
             'minutes': minutes,
             'student_count': len(students),
+            'version_no': version['version_no'],
+            'question_count': version['question_count'],
         }
     finally:
         conn.close()
@@ -1006,17 +1191,20 @@ def start_preview(set_id: int, request: Request, minutes: int = 120,
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 풀어 볼 수 없습니다.')
         minutes = max(5, min(600, _as_int(minutes, 120)))
+        version = ensure_quiz_version(conn, set_id, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt)
-               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId)
+               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?,'preview',?)''',
             (set_id, current_user['username'], token, _iso(opened),
-             _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened)),
+             _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
+             version['id']),
         )
         write_audit_log('QuizDeployments', cursor.lastrowid, 'INSERT', None,
-                        {'SetId': set_id, 'preview': True, 'minutes': minutes}, None,
+                        {'SetId': set_id, 'preview': True, 'minutes': minutes,
+                         'VersionNo': version['version_no']}, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -1026,7 +1214,59 @@ def start_preview(set_id: int, request: Request, minutes: int = 120,
             'url': base + '/q/' + token,
             'closes_at': _iso(opened + timedelta(minutes=minutes)),
             'question_count': len(questions),
+            'version_no': version['version_no'],
             'preview': True,
+        }
+    finally:
+        conn.close()
+
+
+@router.post('/quizzes/{set_id}/open')
+def deploy_open_quiz(set_id: int, payload: DeployRequest, request: Request,
+                     current_user: Dict[str, Any] = Depends(get_current_staff)):
+    """수업에 내지 않고 이름·시험 일자만 적고 풀 수 있는 링크를 만든다.
+
+    명단이 없는 사람(새 학생·체험 응시)의 결과를 남겨 두었다가, 나중에 학생으로 등록하면서
+    익명 시험 기록 화면이나 등록 화면에서 골라 연결한다.
+    """
+    conn = get_db_connection()
+    try:
+        _require_set(conn, set_id)
+        questions = _question_rows(conn, set_id)
+        if not questions:
+            raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
+        minutes = payload.minutes if payload.minutes in (10, 20, 30, 60, 120, 240) else 60
+        version = ensure_quiz_version(conn, set_id, current_user)
+        opened = _now()
+        token = secrets.token_urlsafe(12)
+        cursor = conn.execute(
+            '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId)
+               VALUES (?,0,'익명 응시',?,?,'active',?,?,?,?,'open',?)''',
+            (set_id, current_user['username'], token, _iso(opened),
+             _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
+             version['id']),
+        )
+        deployment_id = cursor.lastrowid
+        write_audit_log('QuizDeployments', deployment_id, 'INSERT', None,
+                        {'SetId': set_id, 'open': True, 'minutes': minutes,
+                         'VersionNo': version['version_no']}, None,
+                        current_user['username'], current_user.get('role', ''), connection=conn)
+        conn.commit()
+        base = str(request.base_url).rstrip('/')
+        return {
+            'id': deployment_id,
+            'deployment_id': deployment_id,
+            'set_id': set_id,
+            'class_id': 0,
+            'class_name': '익명 응시',
+            'mode': 'open',
+            'token': token,
+            'url': base + '/q/' + token,
+            'closes_at': _iso(opened + timedelta(minutes=minutes)),
+            'minutes': minutes,
+            'question_count': version['question_count'],
+            'version_no': version['version_no'],
         }
     finally:
         conn.close()
@@ -1039,9 +1279,8 @@ def deployment_status(deployment_id: int, current_user: Dict[str, Any] = Depends
         row = conn.execute('SELECT * FROM QuizDeployments WHERE id = ?', (deployment_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail='배포를 찾을 수 없습니다.')
-        class_row = _class_row(conn, row['ClassId'])
-        if class_row and not _can_use_class(current_user, class_row):
-            raise HTTPException(status_code=403, detail='이 수업의 배포를 볼 수 없습니다.')
+        if not _can_use_deployment(conn, current_user, row):
+            raise HTTPException(status_code=403, detail='이 배포를 볼 수 없습니다.')
         students = _class_students(conn, row['ClassId'])
         attempts = conn.execute(
             'SELECT * FROM QuizAttempts WHERE DeploymentId = ? ORDER BY id', (deployment_id,)
@@ -1054,6 +1293,8 @@ def deployment_status(deployment_id: int, current_user: Dict[str, Any] = Depends
             'set_id': row['SetId'],
             'class_id': row['ClassId'],
             'class_name': row['ClassName'],
+            'mode': _deployment_mode(row),
+            'version_id': _deployment_version_id(row),
             'status': _deployment_status(row),
             'closes_at': row['ClosesAt'],
             'remaining_sec': max(0, remaining),
@@ -1075,7 +1316,7 @@ def close_deployment(deployment_id: int, current_user: Dict[str, Any] = Depends(
         if not row:
             raise HTTPException(status_code=404, detail='배포를 찾을 수 없습니다.')
         class_row = _class_row(conn, row['ClassId'])
-        if class_row and not _can_use_class(current_user, class_row):
+        if not _can_use_deployment(conn, current_user, row):
             raise HTTPException(status_code=403, detail='이 배포를 닫을 수 없습니다.')
         if row['Status'] != 'closed':
             conn.execute("UPDATE QuizDeployments SET Status = 'closed', ClosedAt = ? WHERE id = ?",
@@ -1105,9 +1346,14 @@ def _roster_rows(students, attempts):
     for attempt in by_student.values():
         rows.append(_attempt_row(attempt['StudentName'] or '이름 없음', attempt['StudentRowId'], attempt,
                                  in_roster=False))
-    for index, attempt in enumerate(anonymous, start=1):
-        rows.append(_attempt_row('익명 %d' % index, None, attempt, anonymous=True))
+    for attempt in anonymous:
+        # 익명 응시는 이름과 시험 일자를 적고 들어오므로 적은 이름을 그대로 쓴다.
+        rows.append(_attempt_row(_attempt_name(attempt), None, attempt, anonymous=True))
     return rows
+
+
+def _attempt_name(attempt) -> str:
+    return (_clean_text(attempt['StudentName'], 40) or '이름 없음')
 
 
 def _attempt_row(name, student_id, attempt, in_roster=True, anonymous=False):
@@ -1119,9 +1365,11 @@ def _attempt_row(name, student_id, attempt, in_roster=True, anonymous=False):
         'in_roster': in_roster,
         'submitted': bool(attempt),
         'submitted_at': attempt['SubmittedAt'] if attempt else '',
+        'exam_date': (attempt['ExamDate'] if attempt else '') or '',
         'duration_sec': attempt['DurationSec'] if attempt else 0,
         'score': attempt['AutoScore'] if attempt else None,
         'max_score': attempt['MaxScore'] if attempt else None,
+        'linked_student_row_id': (attempt['LinkedStudentRowId'] if attempt else None),
     }
 
 
@@ -1132,11 +1380,10 @@ def deployment_results(deployment_id: int, current_user: Dict[str, Any] = Depend
         row = conn.execute('SELECT * FROM QuizDeployments WHERE id = ?', (deployment_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail='배포를 찾을 수 없습니다.')
-        class_row = _class_row(conn, row['ClassId'])
-        if class_row and not _can_use_class(current_user, class_row):
+        if not _can_use_deployment(conn, current_user, row):
             raise HTTPException(status_code=403, detail='이 수업의 결과를 볼 수 없습니다.')
         set_row = _require_set(conn, row['SetId'])
-        questions = [_question_row(item) for item in _question_rows(conn, row['SetId'])]
+        version_id, questions = _deployment_questions(conn, row)
         students = _class_students(conn, row['ClassId'])
         attempts = conn.execute('SELECT * FROM QuizAttempts WHERE DeploymentId = ? ORDER BY id',
                                 (deployment_id,)).fetchall()
@@ -1165,11 +1412,17 @@ def deployment_results(deployment_id: int, current_user: Dict[str, Any] = Depend
         submitted = [item for item in rows if item['submitted']]
         durations = [item['duration_sec'] for item in submitted if item['duration_sec']]
         average = round(sum(item['score'] for item in submitted) / len(submitted), 1) if submitted else 0
+        version_row = None
+        if version_id:
+            version_row = conn.execute('SELECT * FROM QuizVersions WHERE id = ?', (version_id,)).fetchone()
+        latest = _latest_version(conn, row['SetId'])
+        current_questions = _snapshot_questions(conn, row['SetId'])
         return {
             'id': row['id'],
             'set_id': row['SetId'],
             'set_title': set_row['Title'],
             'class_name': row['ClassName'],
+            'mode': _deployment_mode(row),
             'status': _deployment_status(row),
             'created_at': row['CreatedAt'],
             'closes_at': row['ClosesAt'],
@@ -1179,6 +1432,15 @@ def deployment_results(deployment_id: int, current_user: Dict[str, Any] = Depend
             'submitted': len(submitted),
             'student_count': len(students),
             'anonymous_count': sum(1 for item in rows if item['anonymous']),
+            # 결과는 낼 때의 문제 버전을 그대로 보여 준다.
+            'version_id': version_id,
+            'version_no': version_row['VersionNo'] if version_row else 0,
+            'question_count': len(questions),
+            'current_question_count': len(current_questions),
+            'current_version_no': latest['VersionNo'] if latest is not None else 0,
+            'questions_changed': bool(
+                latest is not None and latest['ContentHash'] != _version_hash(current_questions)
+            ),
             'students': rows,
             'questions': per_question,
         }
@@ -1194,8 +1456,7 @@ def attempt_detail(deployment_id: int, attempt_id: int,
         row = conn.execute('SELECT * FROM QuizDeployments WHERE id = ?', (deployment_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail='배포를 찾을 수 없습니다.')
-        class_row = _class_row(conn, row['ClassId'])
-        if class_row and not _can_use_class(current_user, class_row):
+        if not _can_use_deployment(conn, current_user, row):
             raise HTTPException(status_code=403, detail='이 응답을 볼 수 없습니다.')
         attempt = conn.execute(
             'SELECT * FROM QuizAttempts WHERE id = ? AND DeploymentId = ?',
@@ -1204,14 +1465,15 @@ def attempt_detail(deployment_id: int, attempt_id: int,
         if not attempt:
             raise HTTPException(status_code=404, detail='제출한 응답이 없습니다.')
         if attempt['IsAnonymous']:
-            order = conn.execute(
-                'SELECT COUNT(*) FROM QuizAttempts WHERE DeploymentId = ? AND IsAnonymous = 1 AND id <= ?',
-                (deployment_id, attempt['id']),
-            ).fetchone()[0]
-            student_name = '익명 %d' % max(1, order)
+            student_name = _attempt_name(attempt)
         else:
             student_name = attempt['StudentName']
-        questions = [_question_row(item) for item in _question_rows(conn, row['SetId'])]
+        version_id, version_questions = _deployment_questions(conn, row)
+        current_ids = {item['id'] for item in _question_rows(conn, row['SetId'])}
+        if not version_questions:
+            questions = [_question_row(item) for item in _question_rows(conn, row['SetId'])]
+        else:
+            questions = version_questions
         answers = _loads(attempt['AnswersJson'], {})
         detail = _loads(attempt['DetailJson'], {})
         items = []
@@ -1221,19 +1483,269 @@ def attempt_detail(deployment_id: int, attempt_id: int,
                 **question,
                 'given': answers.get(key),
                 'correct': (detail.get(key) or {}).get('correct'),
+                # 낸 뒤에 지우거나 바꿔 지금 문제지에 없는 문항인지 알려 준다.
+                'in_current_set': question['id'] in current_ids,
             })
+        linked = None
+        if attempt['LinkedStudentRowId']:
+            linked_row = conn.execute(
+                'SELECT rowid AS RowId, Name FROM "Students" WHERE rowid = ?',
+                (attempt['LinkedStudentRowId'],),
+            ).fetchone()
+            linked = {'row_id': linked_row['RowId'], 'name': linked_row['Name']} if linked_row else None
         return {
             'deployment_id': deployment_id,
             'attempt_id': attempt['id'],
             'student_id': attempt['StudentRowId'],
             'student_name': student_name,
             'anonymous': bool(attempt['IsAnonymous']),
+            'exam_date': attempt['ExamDate'] or '',
+            'linked_student_row_id': attempt['LinkedStudentRowId'],
+            'linked_student_name': linked['name'] if linked else '',
+            'version_id': version_id,
+            'version_no': conn.execute(
+                'SELECT VersionNo FROM QuizVersions WHERE id = ?', (version_id,)
+            ).fetchone()['VersionNo'] if version_id else 0,
+            'questions': items,
             'submitted_at': attempt['SubmittedAt'],
             'duration_sec': attempt['DurationSec'],
             'score': attempt['AutoScore'],
             'max_score': attempt['MaxScore'],
             'questions': items,
         }
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- 문제 버전
+
+@router.get('/quizzes/{set_id}/versions')
+def list_quiz_versions(set_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """낼 때마다 남긴 문제 버전을 최근 순으로 보여 준다."""
+    conn = get_db_connection()
+    try:
+        _require_set(conn, set_id)
+        rows = conn.execute(
+            '''SELECT v.*, (SELECT COUNT(*) FROM QuizDeployments d WHERE d.VersionId = v.id) AS Deployments
+               FROM QuizVersions v WHERE v.SetId = ? ORDER BY v.VersionNo DESC LIMIT 100''',
+            (set_id,),
+        ).fetchall()
+        latest = rows[0] if rows else None
+        questions = _snapshot_questions(conn, set_id)
+        items = []
+        for row in rows:
+            item = _version_row(row)
+            item['deployment_count'] = row['Deployments']
+            item['is_latest'] = bool(latest is not None and latest['id'] == row['id'])
+            items.append(item)
+        return {
+            'set_id': set_id,
+            'items': items,
+            'question_count': len(questions),
+            'changed_since_latest': bool(
+                latest is not None and latest['ContentHash'] != _version_hash(questions)
+            ),
+        }
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- 익명 시험 기록
+
+def _student_row(conn, student_id):
+    """학생 번호(rowid 또는 Id)로 학생을 찾는다."""
+    if not student_id:
+        return None
+    try:
+        row = conn.execute('SELECT rowid AS RowId, Id, Name FROM "Students" WHERE rowid = ?',
+                           (_as_int(student_id),)).fetchone()
+        if row:
+            return row
+        return conn.execute('SELECT rowid AS RowId, Id, Name FROM "Students" WHERE Id = ?',
+                            (_as_int(student_id),)).fetchone()
+    except Exception:  # 학생 테이블이 없는 초기 DB
+        return None
+
+
+def _link_attempts(conn, attempt_ids: List[int]):
+    """연결할 익명 응답을 검증해 돌려준다. 하나라도 어긋나면 전부 취소한다."""
+    ids: List[int] = []
+    for value in attempt_ids or []:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail='잘못된 요청입니다.')
+        if number <= 0:
+            raise HTTPException(status_code=400, detail='잘못된 요청입니다.')
+        if number in ids:
+            raise HTTPException(status_code=400, detail='같은 기록이 두 번 들어 있습니다.')
+        ids.append(number)
+    if not ids:
+        raise HTTPException(status_code=400, detail='연결할 익명 시험 기록을 골라 주세요.')
+    if len(ids) > MAX_LINK_ATTEMPTS:
+        raise HTTPException(status_code=400,
+                            detail='한 번에 %d건까지 연결할 수 있습니다.' % MAX_LINK_ATTEMPTS)
+    rows = conn.execute(
+        'SELECT * FROM QuizAttempts WHERE IsAnonymous = 1 AND id IN (%s) ORDER BY ExamDate, id'
+        % ','.join('?' * len(ids)), ids,
+    ).fetchall()
+    if len(rows) != len(ids):
+        raise HTTPException(status_code=400, detail='익명 시험 기록을 찾을 수 없습니다.')
+    return rows
+
+
+@router.get('/quiz-anonymous')
+def list_anonymous_attempts(
+    q: str = '',
+    date_from: str = '',
+    date_to: str = '',
+    set_id: Optional[int] = None,
+    linked: str = '',
+    student_row_id: Optional[int] = None,
+    page: int = 1,
+    limit: int = 30,
+    current_user: Dict[str, Any] = Depends(get_current_staff),
+):
+    """익명으로 낸 시험 기록을 기한 없이 보관해 두고 골라 본다."""
+    page = max(1, _as_int(page, 1))
+    limit = max(1, min(50, _as_int(limit, 30)))
+    clauses = ['a.IsAnonymous = 1']
+    params: List[Any] = []
+    if q.strip():
+        clauses.append('a.StudentName LIKE ?')
+        params.append('%' + q.strip() + '%')
+    start = _normalize_exam_date(date_from)
+    if start:
+        clauses.append('a.ExamDate >= ?')
+        params.append(start)
+    end = _normalize_exam_date(date_to)
+    if end:
+        clauses.append('a.ExamDate <= ?')
+        params.append(end)
+    if set_id:
+        clauses.append('d.SetId = ?')
+        params.append(_as_int(set_id))
+    if linked == 'yes':
+        clauses.append('a.LinkedStudentRowId IS NOT NULL')
+    elif linked == 'no':
+        clauses.append('a.LinkedStudentRowId IS NULL')
+    if student_row_id:
+        clauses.append('a.LinkedStudentRowId = ?')
+        params.append(_as_int(student_row_id))
+    where = ' AND '.join(clauses)
+    conn = get_db_connection()
+    try:
+        total = conn.execute(
+            'SELECT COUNT(*) FROM QuizAttempts a JOIN QuizDeployments d ON d.id = a.DeploymentId '
+            'WHERE ' + where, params,
+        ).fetchone()[0]
+        rows = conn.execute(
+            '''SELECT a.id, a.StudentName, a.ExamDate, a.SubmittedAt, a.DurationSec, a.AutoScore,
+                      a.MaxScore, a.LinkedStudentRowId, a.LinkedAt, a.LinkedBy, a.VersionId,
+                      d.id AS DeploymentId, d.SetId, d.ClassName, d.Mode,
+                      s.Title AS SetTitle, s.BookTitle,
+                      COALESCE(v.VersionNo, 0) AS VersionNo,
+                      COALESCE(st.Name, '') AS LinkedName
+               FROM QuizAttempts a
+               JOIN QuizDeployments d ON d.id = a.DeploymentId
+               JOIN QuizSets s ON s.id = d.SetId
+               LEFT JOIN QuizVersions v ON v.id = a.VersionId
+               LEFT JOIN Students st ON st.rowid = a.LinkedStudentRowId
+               WHERE ''' + where + ' ORDER BY a.ExamDate DESC, a.id DESC LIMIT ? OFFSET ?',
+            params + [limit, (page - 1) * limit],
+        ).fetchall()
+        items = [{
+            'attempt_id': row['id'],
+            'deployment_id': row['DeploymentId'],
+            'name': _attempt_name(row),
+            'exam_date': row['ExamDate'] or '',
+            'submitted_at': row['SubmittedAt'],
+            'duration_sec': row['DurationSec'],
+            'score': row['AutoScore'],
+            'max_score': row['MaxScore'],
+            'set_id': row['SetId'],
+            'set_title': row['SetTitle'],
+            'book_title': row['BookTitle'],
+            'class_name': row['ClassName'],
+            'mode': row['Mode'] or 'class',
+            'version_no': row['VersionNo'] or 0,
+            'linked_student_row_id': row['LinkedStudentRowId'],
+            'linked_student_name': row['LinkedName'] or '',
+            'linked_at': row['LinkedAt'] or '',
+            'linked_by': row['LinkedBy'] or '',
+        } for row in rows]
+        return {'items': items, 'total': total, 'page': page, 'limit': limit}
+    finally:
+        conn.close()
+
+
+@router.post('/quiz-anonymous/link')
+def link_anonymous_attempts(payload: AnonymousLinkRequest,
+                            current_user: Dict[str, Any] = Depends(get_current_staff)):
+    """익명 시험 기록을 새로 등록한 학생에 연결한다. 원본 응답과 이름은 지우지 않는다."""
+    conn = get_db_connection()
+    try:
+        student = _student_row(conn, payload.student_row_id)
+        if student is None:
+            raise HTTPException(status_code=404, detail='연결할 학생을 찾을 수 없습니다.')
+        rows = _link_attempts(conn, payload.attempt_ids)
+        for row in rows:
+            linked_to = row['LinkedStudentRowId']
+            if linked_to and _as_int(linked_to) != student['RowId']:
+                raise HTTPException(status_code=409,
+                                    detail='이미 다른 학생에 연결된 익명 시험 기록이 있습니다.')
+        now = _iso()
+        username = current_user.get('username', '')
+        linked = 0
+        for row in rows:
+            if _as_int(row['LinkedStudentRowId']) == student['RowId']:
+                continue
+            conn.execute(
+                'UPDATE QuizAttempts SET LinkedStudentRowId = ?, LinkedAt = ?, LinkedBy = ? WHERE id = ?',
+                (student['RowId'], now, username, row['id']),
+            )
+            write_audit_log(
+                'QuizAttempts', row['id'], 'UPDATE',
+                {'LinkedStudentRowId': row['LinkedStudentRowId']},
+                {'LinkedStudentRowId': student['RowId'], 'StudentName': row['StudentName'],
+                 'ExamDate': row['ExamDate']},
+                ['LinkedStudentRowId'], username, current_user.get('role', ''), connection=conn,
+            )
+            linked += 1
+        conn.commit()
+        return {'ok': True, 'linked': linked, 'student_row_id': student['RowId'],
+                'student_name': student['Name'] or ''}
+    finally:
+        conn.close()
+
+
+@router.post('/quiz-anonymous/unlink')
+def unlink_anonymous_attempts(payload: AnonymousLinkRequest,
+                              current_user: Dict[str, Any] = Depends(get_current_staff)):
+    """연결을 해제한다. 익명 시험 기록 자체는 그대로 보관한다."""
+    conn = get_db_connection()
+    try:
+        rows = _link_attempts(conn, payload.attempt_ids)
+        now = _iso()
+        username = current_user.get('username', '')
+        unlinked = 0
+        for row in rows:
+            if not row['LinkedStudentRowId']:
+                continue
+            conn.execute(
+                "UPDATE QuizAttempts SET LinkedStudentRowId = NULL, LinkedAt = '', LinkedBy = '' WHERE id = ?",
+                (row['id'],),
+            )
+            write_audit_log(
+                'QuizAttempts', row['id'], 'UPDATE',
+                {'LinkedStudentRowId': row['LinkedStudentRowId']},
+                {'LinkedStudentRowId': None, 'StudentName': row['StudentName'],
+                 'ExamDate': row['ExamDate'], 'unlinked_at': now},
+                ['LinkedStudentRowId'], username, current_user.get('role', ''), connection=conn,
+            )
+            unlinked += 1
+        conn.commit()
+        return {'ok': True, 'unlinked': unlinked}
     finally:
         conn.close()
 
@@ -1259,9 +1771,11 @@ def public_quiz(token: str):
         deployment = _active_deployment(conn, token)
         set_row = _require_set(conn, deployment['SetId'])
         questions = [_public_question(item) for item in _question_rows(conn, deployment['SetId'])]
-        preview = (deployment['ClassId'] or 0) == 0
-        students = [] if preview else _class_students(conn, deployment['ClassId'])
-        submitted_ids = set() if preview else {item['StudentRowId'] for item in conn.execute(
+        mode = _deployment_mode(deployment)
+        preview = mode == 'preview'
+        open_mode = mode == 'open'
+        students = _class_students(conn, deployment['ClassId']) if mode == 'class' else []
+        submitted_ids = set() if not students else {item['StudentRowId'] for item in conn.execute(
             'SELECT StudentRowId FROM QuizAttempts WHERE DeploymentId = ?', (deployment['id'],)
         ).fetchall() if item['StudentRowId']}
         closes = _parse_iso(deployment['ClosesAt'])
@@ -1272,6 +1786,9 @@ def public_quiz(token: str):
             'book_title': set_row['BookTitle'],
             'level_label': set_row['LevelLabel'],
             'class_name': deployment['ClassName'],
+            'mode': mode,
+            'open': open_mode,
+            'today': date.today().isoformat(),
             'closes_at': deployment['ClosesAt'],
             'remaining_sec': max(0, remaining),
             'preview': preview,
@@ -1297,11 +1814,15 @@ def public_submit(token: str, payload: PublicSubmit):
 
         student_row = None
         student_name = ''
+        exam_date = ''
         anonymous = bool(payload.anonymous)
-        preview = (deployment['ClassId'] or 0) == 0
+        mode = _deployment_mode(deployment)
+        preview = mode == 'preview'
         if preview:
             student_name = '테스트'
         elif payload.student_id is not None:
+            if mode != 'class':
+                raise HTTPException(status_code=400, detail='이 링크에서는 이름을 골라 낼 수 없습니다.')
             student_row = conn.execute(
                 'SELECT s.rowid AS RowId, s.Name AS Name FROM ClassStudents cs '
                 'JOIN Students s ON s.rowid = cs.StudentId OR s.Id = cs.StudentId '
@@ -1311,13 +1832,25 @@ def public_submit(token: str, payload: PublicSubmit):
             if not student_row:
                 raise HTTPException(status_code=400, detail='이 수업의 학생이 아닙니다.')
             student_name = student_row['Name']
+            exam_date = date.today().isoformat()
             if conn.execute('SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND StudentRowId = ?',
                             (deployment['id'], student_row['RowId'])).fetchone():
                 raise HTTPException(status_code=409, detail='이미 제출했어요. 한 번만 낼 수 있습니다.')
-        elif anonymous:
-            student_name = _clean_text(payload.student_name, 40) or '익명'
+        elif anonymous or mode == 'open':
+            # 익명 응시는 이름과 시험 일자만으로 등록된다.
+            student_name = _clean_text(payload.student_name, 40)
             if not student_name:
-                student_name = '익명'
+                raise HTTPException(status_code=400, detail='이름을 적어 주세요.')
+            exam_date = _normalize_exam_date(payload.exam_date)
+            if not exam_date:
+                raise HTTPException(status_code=400, detail='시험 일자를 골라 주세요. 오늘까지만 고를 수 있습니다.')
+            if conn.execute(
+                'SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND IsAnonymous = 1 '
+                'AND StudentName = ? AND ExamDate = ?',
+                (deployment['id'], student_name, exam_date),
+            ).fetchone():
+                raise HTTPException(status_code=409,
+                                    detail='같은 이름과 시험 일자로 낸 기록이 있어요. 선생님께 알려 주세요.')
         else:
             raise HTTPException(status_code=400, detail='이름을 골라 주세요.')
 
@@ -1363,15 +1896,18 @@ def public_submit(token: str, payload: PublicSubmit):
                     'score': score, 'max_score': max_score, 'items': items}
         conn.execute(
             '''INSERT INTO QuizAttempts (DeploymentId, StudentRowId, StudentName, IsAnonymous,
-                   SubmittedAt, DurationSec, AutoScore, MaxScore, AnswersJson, DetailJson)
-               VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                   SubmittedAt, DurationSec, AutoScore, MaxScore, AnswersJson, DetailJson,
+                   ExamDate, VersionId)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
             (deployment['id'], student_row['RowId'] if student_row else None, student_name,
              1 if student_row is None else 0, now,
              max(0, min(7200, _as_int(payload.duration_sec, 0))), score, max_score,
-             json.dumps(answers, ensure_ascii=False), json.dumps(detail, ensure_ascii=False)),
+             json.dumps(answers, ensure_ascii=False), json.dumps(detail, ensure_ascii=False),
+             exam_date or date.today().isoformat(), _deployment_version_id(deployment)),
         )
         conn.commit()
-        return {'ok': True, 'submitted_at': now, 'student_name': student_name}
+        return {'ok': True, 'submitted_at': now, 'student_name': student_name,
+                'exam_date': exam_date or date.today().isoformat()}
     finally:
         conn.close()
 

@@ -715,7 +715,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Role Helpers
     const ROLE_LABELS = { admin: '사이트 관리자', subadmin: '부관리자', manager: '관리 선생님', teacher: '선생님' };
-    const STAFF_ONLY_VIEWS = ['studylog-reg', 'student-reg', 'book-reg', 'class-rate-settings', 'tuition-collection', 'tuition-payment', 'tuition-payment-search', 'tuition-fee-settings', 'book-material-review', 'book-material-rates', 'consultation-rate-settings', 'utilities', 'audit-log', 'payroll-summary'];
+    const STAFF_ONLY_VIEWS = ['studylog-reg', 'student-reg', 'book-reg', 'class-rate-settings', 'tuition-collection', 'tuition-payment', 'tuition-payment-search', 'tuition-fee-settings', 'book-material-review', 'book-material-rates', 'consultation-rate-settings', 'utilities', 'audit-log', 'payroll-summary', 'quiz-anonymous'];
     const ADMIN_ONLY_VIEWS = ['data-view', 'sql-console', 'user-manage', 'activity-log'];
 
     function isAdmin() {
@@ -982,7 +982,8 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (targetView === 'utilities') {
             initUtilitiesView();
         } else if (targetView === 'quiz-list' || targetView === 'quiz-editor' || targetView === 'quiz-deploy'
-            || targetView === 'quiz-live' || targetView === 'quiz-results') {
+            || targetView === 'quiz-live' || targetView === 'quiz-results'
+            || targetView === 'quiz-anonymous') {
             globalThis.QuizAdmin?.open(targetView);
         }
     }
@@ -1136,6 +1137,13 @@ document.addEventListener('DOMContentLoaded', () => {
             formUserStudentReg.reset();
             userStudentMsg.classList.add('hidden');
             clearStudentSimilar();
+            resetStudentQuizLink();
+        });
+        const studentQuizLinkSearch = document.getElementById('btn-student-quiz-link-search');
+        if (studentQuizLinkSearch) studentQuizLinkSearch.addEventListener('click', searchStudentQuizLinks);
+        const studentQuizLinkQuery = document.getElementById('student-quiz-link-q');
+        if (studentQuizLinkQuery) studentQuizLinkQuery.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); searchStudentQuizLinks(); }
         });
         btnRefreshRecentStudents.addEventListener('click', loadRecentStudents);
 
@@ -1806,6 +1814,75 @@ document.addEventListener('DOMContentLoaded', () => {
             feedback.show(err.message, 'error'); body.innerHTML = `<tr><td colspan="3">${escapeHtml(err.message)}</td></tr>`; }
     }
 
+    // 익명 시험 기록 연결: 이름으로 익명 응시 기록을 찾아 골라 두고, 학생을 만든 뒤 연결한다.
+    const studentQuizLinkSelection = new Map();
+
+    function resetStudentQuizLink() {
+        studentQuizLinkSelection.clear();
+        const results = document.getElementById('student-quiz-link-results');
+        if (results) { results.innerHTML = ''; results.classList.add('hidden'); }
+        const query = document.getElementById('student-quiz-link-q');
+        if (query) query.value = '';
+        renderStudentQuizLinkSelected();
+    }
+
+    function renderStudentQuizLinkSelected() {
+        const box = document.getElementById('student-quiz-link-selected');
+        if (!box) return;
+        if (!studentQuizLinkSelection.size) {
+            box.textContent = '연결할 기록을 고르지 않았습니다. (선택사항)';
+            return;
+        }
+        const names = [...studentQuizLinkSelection.values()].map(item => `${item.name} ${item.exam_date || ''}`.trim());
+        box.textContent = `연결할 기록 ${studentQuizLinkSelection.size}건: ${names.join(', ')}`;
+    }
+
+    async function searchStudentQuizLinks() {
+        const query = (document.getElementById('student-quiz-link-q') || {}).value || '';
+        const results = document.getElementById('student-quiz-link-results');
+        if (!results) return;
+        results.classList.remove('hidden');
+        results.innerHTML = '<div class="text-muted">찾는 중...</div>';
+        try {
+            const data = await apiFetch('/api/user/quiz-anonymous?linked=no&limit=20&q=' + encodeURIComponent(query.trim()));
+            const items = data.items || [];
+            results.innerHTML = '';
+            if (!items.length) {
+                results.innerHTML = '<div class="text-muted">연결할 수 있는 익명 시험 기록이 없습니다.</div>';
+                return;
+            }
+            items.forEach(item => {
+                const row = document.createElement('label');
+                row.className = 'student-quiz-link-item';
+                const check = document.createElement('input');
+                check.type = 'checkbox';
+                check.checked = studentQuizLinkSelection.has(item.attempt_id);
+                check.addEventListener('change', () => {
+                    if (check.checked) studentQuizLinkSelection.set(item.attempt_id, item);
+                    else studentQuizLinkSelection.delete(item.attempt_id);
+                    renderStudentQuizLinkSelected();
+                });
+                row.appendChild(check);
+                const text = document.createElement('span');
+                text.innerHTML = `<strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.exam_date || '')}`
+                    + ` · ${escapeHtml(item.set_title || '')} · ${item.score || 0}/${item.max_score || 0}점`;
+                row.appendChild(text);
+                results.appendChild(row);
+            });
+        } catch (err) {
+            results.innerHTML = `<div class="text-muted">${escapeHtml(err.message)}</div>`;
+        }
+    }
+
+    async function linkStudentQuizRecords(studentRowId) {
+        const attemptIds = [...studentQuizLinkSelection.keys()];
+        if (!attemptIds.length) return null;
+        return apiFetch('/api/user/quiz-anonymous/link', {
+            method: 'POST',
+            body: JSON.stringify({ student_row_id: studentRowId, attempt_ids: attemptIds })
+        });
+    }
+
     // User Student Registration Handler
     async function handleUserStudentSubmit(e) {
         e.preventDefault();
@@ -1835,11 +1912,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify(payload)
             });
 
+            let linkedQuizCount = 0;
+            if (studentQuizLinkSelection.size && result.student_id) {
+                try {
+                    const linked = await linkStudentQuizRecords(result.student_id);
+                    linkedQuizCount = linked && linked.linked ? linked.linked : 0;
+                } catch (linkError) {
+                    linkedQuizCount = 0;
+                }
+            }
+
             userStudentMsg.className = 'alert alert-success';
-            userStudentMsg.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${result.message}`;
+            userStudentMsg.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${result.message}`
+                + (linkedQuizCount ? ` 익명 시험 기록 ${linkedQuizCount}건도 함께 연결했습니다.` : '');
             userStudentMsg.classList.remove('hidden');
 
             formUserStudentReg.reset();
+            resetStudentQuizLink();
             const referrerSearch = document.getElementById('student-referrer-search');
             const referrerResults = document.getElementById('student-referrer-results');
             const referrerSelected = document.getElementById('student-referrer-selected');
@@ -4543,6 +4632,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div id="student-description-message" role="status" class="hidden"></div>
                         </div>
 
+                        <div class="student-detail-section hidden" id="student-quiz-records-section">
+                            <div class="detail-section-title"><i class="fa-solid fa-list-check"></i> 익명으로 본 문제지</div>
+                            <div id="student-quiz-records-list" class="student-quiz-records"></div>
+                        </div>
+
                         <div class="student-detail-section student-studylogs-section">
                             <div class="detail-section-title">
                                 <span><i class="fa-solid fa-book-open-reader"></i> 최근 수업 진행 내역 (StudyLogs: 총 ${totalLogs}건)</span>
@@ -4594,6 +4688,7 @@ document.addEventListener('DOMContentLoaded', () => {
             modalStudentDetailBody.innerHTML = html;
             bindStudentDescriptionEditor(s);
             if (isStaff()) loadStudentClassAssignment(studentId);
+            if (isStaff()) loadStudentQuizRecords(studentId);
 
             modalStudentDetailBody.querySelectorAll('.student-studylog-item').forEach(item => {
                 item.addEventListener('click', () => {
@@ -4615,6 +4710,33 @@ document.addEventListener('DOMContentLoaded', () => {
             renderStudentCharts(studylogs);
         } catch (err) {
             modalStudentDetailBody.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
+        }
+    }
+
+    // 학생에게 연결해 둔 익명 시험 기록을 보여 준다. 없으면 영역을 숨긴다.
+    async function loadStudentQuizRecords(studentRowId) {
+        const section = document.getElementById('student-quiz-records-section');
+        const list = document.getElementById('student-quiz-records-list');
+        if (!section || !list) return;
+        try {
+            const data = await apiFetch('/api/user/quiz-anonymous?limit=20&student_row_id='
+                + encodeURIComponent(studentRowId));
+            const items = data.items || [];
+            if (!items.length) return;
+            list.innerHTML = items.map(item => `
+                <div class="student-quiz-record">
+                    <div class="student-quiz-record-head">
+                        <strong>${escapeHtml(item.set_title || '문제지')}</strong>
+                        <span>${item.score || 0} / ${item.max_score || 0}점</span>
+                    </div>
+                    <div class="student-quiz-record-meta">시험 일자 ${escapeHtml(item.exam_date || '-')}
+                        · 제출 ${escapeHtml(String(item.submitted_at || '').slice(0, 16).replace('T', ' '))}
+                        ${item.version_no ? ` · ${item.version_no}차 버전` : ''}</div>
+                </div>
+            `).join('');
+            section.classList.remove('hidden');
+        } catch (err) {
+            // 연결된 기록이 없거나 조회할 수 없으면 영역을 그리지 않는다.
         }
     }
 

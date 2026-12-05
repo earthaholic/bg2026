@@ -157,10 +157,10 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom Modern CSS -->
-    <link rel="stylesheet" href="/static/css/styles.css?v=20261204-teacher-class-manage">
+    <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261205-quiz14">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261205-quiz15">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -248,6 +248,10 @@
                         <div class="menu-nav-item" data-view="quiz-list">
                         <i class="fa-solid fa-list-check nav-icon"></i>
                         <span>문제지</span>
+                    </div>
+                        <div class="menu-nav-item staff-only hidden" data-view="quiz-anonymous">
+                        <i class="fa-solid fa-user-secret nav-icon"></i>
+                        <span>익명 시험 기록</span>
                     </div>
                         <div class="menu-nav-item" data-view="book-material-request">
                         <i class="fa-solid fa-file-circle-plus nav-icon"></i><span>도서·자료 등록 요청</span>
@@ -774,6 +778,17 @@
                                             <span>수업 종료 학생 (더 이상 수업을 받지 않는 학생)</span>
                                         </label>
                                     </div>
+                                </div>
+
+                                <div class="form-section" id="student-quiz-link-section">
+                                    <h4 class="section-title"><i class="fa-solid fa-user-secret"></i> 익명 시험 기록 연결</h4>
+                                    <p class="text-muted">등록 전에 익명으로 본 문제지가 있으면 이름과 시험 일자로 찾아 골라 연결합니다. 지금 연결하지 않아도 ‘익명 시험 기록’ 화면에서 나중에 할 수 있습니다.</p>
+                                    <div class="picker-input-group">
+                                        <input type="search" id="student-quiz-link-q" class="form-control" placeholder="익명으로 응시할 때 적은 이름" autocomplete="off">
+                                        <button type="button" id="btn-student-quiz-link-search" class="btn btn-outline">찾기</button>
+                                    </div>
+                                    <div id="student-quiz-link-results" class="picker-results-container hidden"></div>
+                                    <div id="student-quiz-link-selected" class="text-muted">연결할 기록을 고르지 않았습니다. (선택사항)</div>
                                 </div>
 
 
@@ -2412,6 +2427,7 @@
                             <button type="button" id="btn-quiz-duplicate" class="btn btn-sm btn-outline">복제</button>
                             <button type="button" id="btn-quiz-save-meta" class="btn btn-sm"><i class="fa-solid fa-floppy-disk"></i> 저장</button>
                             <button type="button" id="btn-quiz-preview" class="btn btn-sm btn-outline"><i class="fa-solid fa-play"></i> 테스트로 풀기</button>
+                            <button type="button" id="btn-quiz-versions" class="btn btn-sm btn-outline"><i class="fa-solid fa-code-branch"></i> 버전 <span id="quiz-version-badge">0</span></button>
                             <button type="button" id="btn-quiz-deploy" class="btn btn-sm btn-primary"><i class="fa-solid fa-qrcode"></i> 배포</button>
                         </div>
                     </div>
@@ -2511,6 +2527,10 @@
                                 </select>
                                 <button type="button" id="btn-quiz-start-deploy" class="btn btn-primary quiz-start-btn">시작하고 QR 띄우기</button>
                                 <p class="quiz-foot-note">학생은 로그인 없이 QR로 들어와 이름을 고릅니다. 시간이 지나면 링크가 자동으로 닫힙니다.</p>
+                                <div class="quiz-open-box">
+                                    <button type="button" id="btn-quiz-start-open" class="btn btn-outline quiz-open-btn"><i class="fa-solid fa-user-secret"></i> 수업 없이 익명으로 받기</button>
+                                    <p class="quiz-foot-note">명단에 없는 사람에게 주는 링크입니다. 이름과 시험 일자만 적고 들어오며 결과는 익명 시험 기록에 계속 남습니다.</p>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -2565,6 +2585,7 @@
                                 <div class="card quiz-stat"><span>평균 풀기 시간</span><b id="quiz-stat-duration">-</b></div>
                                 <div class="card quiz-stat"><span>가장 어려운 문항</span><b id="quiz-stat-hard">-</b></div>
                             </div>
+                            <p id="quiz-results-version-note" class="quiz-results-version-note"></p>
                             <div class="card table-card">
                                 <div class="table-responsive">
                                     <table class="modern-table">
@@ -2578,8 +2599,64 @@
                             <div class="card quiz-side-card">
                                 <div class="quiz-label-line">문항별 정답률</div>
                                 <div id="quiz-question-stats" class="quiz-question-stats"></div>
-                                <p class="quiz-foot-note">익명으로 낸 응답도 함께 나옵니다. 풀기 시간은 시작부터 제출까지 걸린 시간입니다.</p>
+                                <p class="quiz-foot-note">익명으로 낸 응답도 함께 나옵니다. 결과는 낼 때의 문제 버전을 그대로 보여 줍니다.</p>
                             </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- View: 익명 시험 기록 -->
+                <section id="view-quiz-anonymous" class="workspace-view compact-search-view">
+                    <div class="book-search-layout">
+                        <div class="card search-filter-card">
+                            <form id="quiz-anon-filter" class="quiz-anon-filter" autocomplete="off">
+                                <div class="filter-group">
+                                    <label for="quiz-anon-q">이름</label>
+                                    <input type="search" id="quiz-anon-q" class="form-control" placeholder="이름으로 찾기">
+                                </div>
+                                <div class="filter-group">
+                                    <label for="quiz-anon-from">시험 일자</label>
+                                    <input type="date" id="quiz-anon-from" class="form-control">
+                                </div>
+                                <div class="filter-group">
+                                    <label for="quiz-anon-to">~ 까지</label>
+                                    <input type="date" id="quiz-anon-to" class="form-control">
+                                </div>
+                                <div class="filter-group">
+                                    <label for="quiz-anon-set">문제지</label>
+                                    <select id="quiz-anon-set" class="form-control"><option value="">전체 문제지</option></select>
+                                </div>
+                                <div class="filter-group">
+                                    <label for="quiz-anon-linked">연결 상태</label>
+                                    <select id="quiz-anon-linked" class="form-control">
+                                        <option value="">전체</option>
+                                        <option value="no">연결 안 됨</option>
+                                        <option value="yes">학생에 연결됨</option>
+                                    </select>
+                                </div>
+                                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-magnifying-glass"></i> 검색</button>
+                            </form>
+                        </div>
+                        <div class="results-bar">
+                            <span id="quiz-anon-count" class="badge badge-info">총 0건</span>
+                            <button type="button" id="btn-quiz-anon-link" class="btn btn-sm btn-primary" disabled>선택한 기록 연결</button>
+                            <span class="quiz-form-spacer"></span>
+                            <span class="quiz-foot-note">익명 시험 기록은 지워지지 않고 계속 보관됩니다.</span>
+                        </div>
+                        <div class="card table-card">
+                            <div class="table-responsive">
+                                <table class="modern-table">
+                                    <thead><tr><th class="quiz-col-select"><input type="checkbox" id="quiz-anon-check-all" aria-label="현재 페이지 전체 선택"></th><th>이름</th><th>시험 일자</th><th>문제지</th><th>점수</th><th>제출</th><th>연결</th><th class="quiz-col-action">작업</th></tr></thead>
+                                    <tbody id="quiz-anon-body">
+                                        <tr><td colspan="8" class="quiz-empty">익명 시험 기록을 불러오는 중입니다…</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="search-pagination-bar">
+                            <button type="button" id="btn-quiz-anon-prev" class="btn btn-sm btn-outline">이전</button>
+                            <span id="quiz-anon-page" class="text-muted">1 / 1</span>
+                            <button type="button" id="btn-quiz-anon-next" class="btn btn-sm btn-outline">다음</button>
                         </div>
                     </div>
                 </section>
@@ -3256,10 +3333,21 @@
     </dialog>
     <dialog id="quiz-attempt-dialog" aria-labelledby="quiz-attempt-title">
         <div class="quiz-attempt-head">
-            <div><h3 id="quiz-attempt-title">학생 응답</h3><p id="quiz-attempt-sub" class="text-muted"></p></div>
+            <div><h3 id="quiz-attempt-title">학생 응답</h3><p id="quiz-attempt-sub" class="text-muted"></p><p id="quiz-attempt-meta" class="text-muted"></p></div>
             <button type="button" id="quiz-attempt-close" class="btn btn-outline">닫기</button>
         </div>
         <div id="quiz-attempt-body" class="quiz-attempt-body"></div>
+    </dialog>
+
+    <dialog id="quiz-versions-dialog" aria-labelledby="quiz-versions-title">
+        <div class="quiz-attempt-head">
+            <div><h3 id="quiz-versions-title">문제 버전</h3><p class="text-muted">낼 때의 문항이 버전으로 남습니다. 결과는 그때의 버전을 그대로 보여 줍니다.</p></div>
+            <button type="button" id="quiz-versions-close" class="btn btn-outline">닫기</button>
+        </div>
+        <div class="quiz-import-body">
+            <div id="quiz-versions-note" class="quiz-foot-note"></div>
+            <div id="quiz-versions-list" class="quiz-version-list"></div>
+        </div>
     </dialog>
 
     <dialog id="activity-detail" aria-labelledby="activity-detail-title">
@@ -3267,12 +3355,12 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261205-quiz14"></script>
+    <script src="/static/js/quiz_admin.js?v=20261205-quiz15"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>
     <script src="/static/js/mcp_connection.js?v=20261026-mcp-dedicated-token"></script>
-    <script src="/static/js/app.js?v=20261204-teacher-class-manage"></script>
+    <script src="/static/js/app.js?v=20261205-quiz-anon"></script>
     <script src="/static/js/dialog_escape.js?v=20261018-escape-close"></script>
     <script src="/static/js/mobile.js?v=20261102-mobile11"></script>
 </body>

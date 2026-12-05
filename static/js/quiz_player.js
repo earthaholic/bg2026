@@ -15,6 +15,7 @@
         studentId: null,
         studentName: '',
         anonymous: false,
+        examDate: '',
         startedAt: 0,
         pickWord: null,
         pickMatchLeft: null,
@@ -22,6 +23,8 @@
         result: null,
         preview: false
     };
+
+    var startButton = null;
 
     function make(tag, className, text) {
         var node = document.createElement(tag);
@@ -125,9 +128,65 @@
 
     /* ------------------------------------------------ 입장 · 이름 선택 */
 
+    /* 익명 응시는 이름과 시험 일자만 적으면 등록된다. 결과는 지워지지 않고 남는다. */
+    function isAnonymousEntry() {
+        return !!(state.quiz && (state.quiz.open || state.anonymous));
+    }
+
+    function canStart() {
+        if (isAnonymousEntry()) {
+            return String(state.studentName || '').trim().length > 0 && !!state.examDate;
+        }
+        return !!state.studentId;
+    }
+
+    function syncStart() {
+        if (startButton) startButton.disabled = !canStart();
+    }
+
+    function renderAnonymousForm() {
+        var box = make('div', 'q-anon-form');
+        box.appendChild(make('p', 'q-anon-note',
+            '이름과 시험 일자로 결과가 보관돼요. 나중에 선생님이 학생으로 연결할 수 있어요.'));
+
+        var nameField = make('label', 'q-field');
+        nameField.appendChild(make('span', null, '이름'));
+        var nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.className = 'q-input';
+        nameInput.maxLength = 40;
+        nameInput.autocomplete = 'off';
+        nameInput.placeholder = '예) 김봄결';
+        nameInput.value = state.studentName || '';
+        nameInput.addEventListener('input', function () {
+            state.studentName = nameInput.value;
+            syncStart();
+        });
+        nameField.appendChild(nameInput);
+        box.appendChild(nameField);
+
+        var dateField = make('label', 'q-field');
+        dateField.appendChild(make('span', null, '시험 일자'));
+        var dateInput = document.createElement('input');
+        dateInput.type = 'date';
+        dateInput.className = 'q-input';
+        if (state.quiz && state.quiz.today) dateInput.max = state.quiz.today;
+        dateInput.value = state.examDate || (state.quiz && state.quiz.today) || '';
+        dateInput.addEventListener('change', function () {
+            state.examDate = dateInput.value;
+            syncStart();
+        });
+        dateField.appendChild(dateInput);
+        box.appendChild(dateField);
+
+        state.examDate = dateInput.value;
+        return box;
+    }
+
     function renderName() {
         clear();
         var quiz = state.quiz;
+        var open = !!quiz.open;
 
         var hero = make('div', 'q-hero');
         if (quiz.level_label) hero.appendChild(make('span', 'level', quiz.level_label + (quiz.book_title ? ' · ' + quiz.book_title : '')));
@@ -136,54 +195,68 @@
         root.appendChild(hero);
 
         var main = make('div', 'quiz-main');
-        main.appendChild(make('div', 'q-ask', '누구세요?'));
-        main.appendChild(make('p', 'q-sub', '목록에서 내 이름을 골라 주세요'));
+        if (open) {
+            main.appendChild(make('div', 'q-ask', '이름을 적어 주세요'));
+            main.appendChild(make('p', 'q-sub', '이름과 시험 일자만 적으면 시작할 수 있어요'));
+            main.appendChild(renderAnonymousForm());
+        } else {
+            main.appendChild(make('div', 'q-ask', '누구세요?'));
+            main.appendChild(make('p', 'q-sub', '목록에서 내 이름을 골라 주세요'));
 
-        var roster = make('div', 'q-roster');
-        (quiz.students || []).forEach(function (student) {
-            var button = make('button', 'q-name');
-            button.type = 'button';
-            button.textContent = student.name;
-            if (student.submitted) {
-                button.disabled = true;
-                button.appendChild(make('small', null, '제출함'));
-            } else if (!state.anonymous && state.studentId === student.id) {
-                button.classList.add('on');
-                button.appendChild(make('span', 'radio'));
-            }
-            if (!student.submitted) {
-                button.addEventListener('click', function () {
-                    state.studentId = student.id;
-                    state.studentName = student.name;
-                    state.anonymous = false;
-                    renderName();
-                });
-            }
-            roster.appendChild(button);
-        });
-        main.appendChild(roster);
+            var roster = make('div', 'q-roster');
+            (quiz.students || []).forEach(function (student) {
+                var button = make('button', 'q-name');
+                button.type = 'button';
+                button.textContent = student.name;
+                if (student.submitted) {
+                    button.disabled = true;
+                    button.appendChild(make('small', null, '제출함'));
+                } else if (!state.anonymous && state.studentId === student.id) {
+                    button.classList.add('on');
+                    button.appendChild(make('span', 'radio'));
+                }
+                if (!student.submitted) {
+                    button.addEventListener('click', function () {
+                        state.studentId = student.id;
+                        state.studentName = student.name;
+                        state.anonymous = false;
+                        renderName();
+                    });
+                }
+                roster.appendChild(button);
+            });
+            main.appendChild(roster);
 
-        var anon = make('button', 'q-anon', '이름이 없어요 · 익명으로 풀기');
-        anon.type = 'button';
-        anon.addEventListener('click', function () {
-            state.anonymous = true;
-            state.studentId = null;
-            state.studentName = '익명';
-            renderName();
-        });
-        main.appendChild(anon);
+            var anon = make('button', 'q-anon', state.anonymous
+                ? '목록에서 다시 고르기'
+                : '목록에 없어요 · 이름 적고 익명으로 응시');
+            anon.type = 'button';
+            anon.addEventListener('click', function () {
+                state.anonymous = !state.anonymous;
+                state.studentId = null;
+                if (!state.anonymous) {
+                    state.studentName = '';
+                    state.examDate = '';
+                }
+                renderName();
+            });
+            main.appendChild(anon);
+            if (state.anonymous) main.appendChild(renderAnonymousForm());
+        }
         root.appendChild(main);
 
         var foot = make('div', 'quiz-foot');
-        var start = make('button', 'quiz-btn', '시작하기');
-        start.type = 'button';
-        if (!state.studentId && !state.anonymous) start.disabled = true;
-        start.addEventListener('click', startQuiz);
-        foot.appendChild(start);
+        startButton = make('button', 'quiz-btn', '시작하기');
+        startButton.type = 'button';
+        startButton.disabled = !canStart();
+        startButton.addEventListener('click', startQuiz);
+        foot.appendChild(startButton);
         root.appendChild(foot);
     }
 
     function startQuiz() {
+        if (!canStart()) return;
+        state.studentName = String(state.studentName || '').trim();
         state.step = 'question';
         state.index = 0;
         state.answers = {};
@@ -472,10 +545,12 @@
     function submit() {
         if (state.submitting) return;
         state.submitting = true;
+        var anonymous = !state.preview && isAnonymousEntry();
         var payload = {
-            student_id: state.anonymous ? null : state.studentId,
-            anonymous: state.anonymous,
-            student_name: state.anonymous ? '익명' : state.studentName,
+            student_id: anonymous ? null : state.studentId,
+            anonymous: anonymous,
+            student_name: anonymous ? String(state.studentName || '').trim() : state.studentName,
+            exam_date: anonymous ? (state.examDate || '') : '',
             duration_sec: Math.round((Date.now() - state.startedAt) / 1000),
             answers: state.answers
         };
@@ -565,7 +640,10 @@
         if (preview) {
             summary.appendChild(row('모드', '테스트 (기록 안 됨)'));
         } else {
-            summary.appendChild(row('푼 사람', state.studentName || '익명'));
+            summary.appendChild(row('푼 사람', state.studentName || '이름 없음'));
+            if (isAnonymousEntry()) {
+                summary.appendChild(row('시험 일자', result.exam_date || state.examDate || ''));
+            }
         }
         summary.appendChild(make('div', 'div'));
         var submittedAt = result.submitted_at ? new Date(result.submitted_at) : new Date();
@@ -636,6 +714,7 @@
         state.studentId = null;
         state.studentName = '';
         state.anonymous = false;
+        state.examDate = '';
         state.startedAt = 0;
         state.pickWord = null;
         state.pickMatchLeft = null;

@@ -6590,3 +6590,19 @@ button.btn[disabled] {
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+/* 익명 시험 기록 연결 (새 학생 등록) */
+#view-student-reg .student-quiz-link-item { display: flex; align-items: flex-start; gap: .5rem; padding: .45rem .55rem;
+    border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: .8rem;
+    color: var(--text-muted); cursor: pointer; margin-top: .35rem; }
+#view-student-reg .student-quiz-link-item strong { color: var(--text-main); }
+#student-quiz-link-results { max-height: 220px; overflow-y: auto; }
+#student-quiz-link-results .text-muted { font-size: .8rem; }
+
+/* 학생 상세: 익명으로 본 문제지 */
+.student-quiz-records { display: flex; flex-direction: column; gap: .4rem; }
+.student-quiz-record { padding: .5rem .65rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+    background: var(--bg-surface-hover); }
+.student-quiz-record-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .82rem; }
+.student-quiz-record-head strong { color: var(--text-main); }
+.student-quiz-record-meta { margin-top: .2rem; font-size: .74rem; color: var(--text-dim); }

@@ -443,3 +443,19 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 관리 선생님 이상은 `POST /api/user/payroll/{month}/reopen?teacher_username=`로 마감을 해제한다. 확정된 `TeacherPayrollLines`·`TeacherPayrollConsultationLines`를 삭제하고 `TeacherPayrollClosures` 행을 지운 뒤 현재 기준으로 다시 계산하며, 삭제한 금액·건수는 `TeacherPayrollClosures` DELETE 감사에 남긴다. 마감된 달의 청구·기록 변경 제한은 그대로다.
 - 화면은 마감된 달에만 staff에게 `선택 선생님 마감 해제` 버튼을 보여 주고, 확인 창에 삭제될 확정 금액을 적는다. 청구 폼은 마감된 달에 잠기고 목록의 수정·삭제 버튼은 `마감됨`으로 바뀐다.
 - 검증: `tests/test_payroll_reopen.py`.
+
+## 문제지 익명 응시 등록과 학생 연결
+- 익명의 사람은 **이름과 시험 일자**만으로 등록된다. 풀이 화면의 기존 `익명으로 풀기` 버튼은 없앴고, 목록에 없는 사람은 `이름 적고 익명으로 응시`를 눌러 이름·시험 일자(`ExamDate`)를 적는다. 배포 화면의 `수업 없이 익명으로 받기`(`POST /api/user/quizzes/{set_id}/open`)는 수업 명단 없이 같은 방식으로 받는 2시간 링크를 만든다.
+- `QuizDeployments.Mode`는 `class`(수업)·`preview`(테스트 풀기)·`open`(익명 응시) 세 가지다. `open`은 `ClassId=0`을 쓰므로 `_deployment_mode()`로 구분하며, `open` 배포는 staff만 열람·종료한다(`_can_use_deployment`).
+- 익명 제출은 이름과 오늘까지의 시험 일자가 모두 있어야 한다. 같은 배포에서 같은 이름·같은 시험 일자의 중복 제출은 409로 막는다. 수업 명단 학생 제출의 시험 일자는 제출일이다.
+- 익명 응시 결과는 기한 없이 `QuizAttempts`에 남는다. `GET /api/user/quiz-anonymous`(staff 전용)가 이름·기간·문제지·연결 상태로 조회하며, `student_row_id`로 학생별 연결 기록을 본다.
+- `POST /api/user/quiz-anonymous/link`는 `{student_row_id, attempt_ids}`(1~50건, 중복 불가)로 익명 기록을 학생에 연결한다. 원본 `StudentRowId`·이름·응답은 바꾸지 않고 `LinkedStudentRowId`·`LinkedAt`·`LinkedBy`만 남긴다. 다른 학생에 이미 연결된 기록이 하나라도 있으면 전부 취소(409)하고, 변경과 감사 로그는 한 트랜잭션이다. `POST /api/user/quiz-anonymous/unlink`는 연결만 해제한다.
+- 화면: 좌측 `익명 시험 기록`(staff, compact-search-view)에서 체크 후 `선택한 기록 연결`(학생 이름 검색 창)로 연결하고 행별로 `연결 해제`한다. `새 학생 등록`의 `익명 시험 기록 연결`에서 미리 골라 두면 등록 직후 자동으로 연결하며, 연결된 기록은 학생 상세의 `익명으로 본 문제지`에 나온다.
+- 검증: `tests/test_quiz_anonymous.py`, `node --test tests/test_quiz_anonymous_ui.js`.
+
+## 문제 버전 보관
+- `QuizVersions`가 낼 때의 문항 스냅숏(`QuestionsJson`)을 버전 번호와 함께 보관한다. 배포·테스트·익명 응시를 만들 때 `ensure_quiz_version()`이 문항 지문(`ContentHash`)을 비교해, 같으면 최근 버전을 다시 쓰고 다르면 다음 번호를 만든다. 배포와 응답은 `VersionId`를 남긴다.
+- 결과·문항별 정답률·응답 상세는 `_deployment_questions()`로 **낼 때의 버전**을 읽는다. 그래서 결과를 남긴 뒤 문항을 늘리거나 줄여도 지난 응답·정답률이 그대로 남고, 지운 문항은 응답 상세에서 `지금 문제지에 없음`으로 표시한다. 버전이 없는 옛 배포는 지금 문항으로 대체한다.
+- `GET /api/user/quizzes/{set_id}/versions`가 버전 목록(문항 수·만점·배포 횟수·최근 여부)과 `changed_since_latest`를 준다. 편집 헤더의 `버전 N` 버튼이 이 목록을 열고, 결과 화면은 `이 결과는 낼 때의 N차 버전(M문항) 기준입니다`와 지금 문항과의 차이를 안내한다.
+- 문제지 삭제(`force`)는 남은 버전도 함께 지운다. `_set_row()`의 `deployment_count`는 익명 응시·테스트까지 합친 배포 수이며, 목록의 `결과` 버튼은 `use_count`가 0이어도 `deployment_count`가 있으면 보인다.
+- 검증: `tests/test_quiz_versions.py`, `node --test tests/test_quiz_versions_ui.js`.
