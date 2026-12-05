@@ -498,3 +498,8 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 학생이 `시작하기`를 누르면 `POST /api/quiz/{token}/start`가 `QuizAttemptStarts`(DeploymentId·IdentityKey·StartedAt)에 시작 시각을 남기고 `remaining_sec`을 준다. 새로고침·재시작해도 처음 시작 시각을 다시 쓰므로 시간이 늘지 않는다. 이미 낸 응답이면 409, 시간이 지났으면 `expired`로 시작을 막는다.
 - 학생 화면은 상단바에 남은 시간(`#quiz-timer`, 1분 이하 `.low`)을 보여 주고 0이 되면 `timed_out`으로 자동 제출한다. 서버도 시작 시각을 기준으로 계산해, 제한을 넘겼으면 `timed_out`으로 보고 안 푼 문항이 있어도 저장하며 `DurationSec`은 제한 시간으로 자른다.
 - 검증: `tests/test_quiz_time_limit.py`, `node --test tests/test_quiz_time_limit_ui.js`.
+
+## 배포 화면의 반 목록
+- 반이 많아도 세로로 길어지지 않도록 `#quiz-deploy-classes`는 **한 줄 가로 스크롤**(`flex-wrap: nowrap; overflow-x: auto`)로 두고, 칩은 `flex: 0 0 auto`로 고정 폭을 쓴다.
+- 머리줄(`.quiz-class-picker-head`)에 `반으로 담기 · N개 · 접기/펼치기`를 두고 `state.classesCollapsed`로 숨긴다(`.quiz-class-picker.is-collapsed .quiz-deploy-classes { display:none }`). 검색어는 학생 목록과 반 칩을 함께 거른다.
+- 검증: `node --test tests/test_quiz_deploy_students_ui.js`(반이 많아도 한 줄·접기, 검색어로 반 좁히기).

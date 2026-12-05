@@ -36,6 +36,23 @@ test('반을 누르면 그 반 학생이 선택에 담긴다', () => {
     assert.match(admin, /반은 학생을 고르는 방법 중 하나/);
 });
 
+test('반이 많아도 한 줄만 쓰고 접을 수 있다', () => {
+    assert.match(template, /id="btn-quiz-toggle-classes"/);
+    assert.match(template, /id="quiz-deploy-class-count"/);
+    assert.match(admin, /function toggleDeployClasses\(\)/);
+    assert.match(admin, /state\.classesCollapsed = !state\.classesCollapsed;/);
+    assert.match(admin, /picker\.classList\.toggle\('is-collapsed', !!state\.classesCollapsed\)/);
+    assert.match(css, /\.quiz-deploy-classes \{ display: flex; gap: \.35rem; flex-wrap: nowrap; overflow-x: auto;/);
+    assert.match(css, /\.quiz-class-chip \{ display: flex; flex: 0 0 auto;/);
+    assert.match(css, /\.quiz-class-picker\.is-collapsed \.quiz-deploy-classes \{ display: none; \}/);
+});
+
+test('검색어로 반 목록도 좁혀진다', () => {
+    assert.match(admin, /var shown = state\.classes\.filter\(function \(item\) \{\n            if \(!query\) return true;/);
+    assert.match(admin, /if \(count\) count\.textContent = shown\.length \+ '개';/);
+    assert.match(template, /placeholder="학생 이름 · 학년 · 반으로 찾기"/);
+});
+
 test('학생 목록은 이름·학년·반으로 찾고 고른 학생을 보여 준다', () => {
     assert.match(admin, /function searchDeployStudents\(query\)/);
     assert.match(admin, /\/api\/user\/quizzes\/' \+ state\.setId \+ '\/students'\)/);

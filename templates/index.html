@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261205-quiz21">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261206-quiz22">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2515,8 +2515,15 @@
                     <div class="quiz-deploy-body">
                         <div class="card quiz-class-card">
                             <div class="quiz-card-head"><b>학생 선택</b><span>반을 누르면 그 반 학생이 한 번에 담깁니다</span></div>
-                            <div id="quiz-deploy-classes" class="quiz-deploy-classes"></div>
-                            <input type="search" id="quiz-student-search" class="form-control quiz-class-search" placeholder="학생 이름 · 학년으로 찾기">
+                            <div class="quiz-class-picker">
+                                <div class="quiz-class-picker-head">
+                                    <span class="quiz-class-picker-title">반으로 담기</span>
+                                    <span id="quiz-deploy-class-count" class="quiz-class-count">0개</span>
+                                    <button type="button" id="btn-quiz-toggle-classes" class="quiz-class-toggle" aria-expanded="true" aria-controls="quiz-deploy-classes">접기</button>
+                                </div>
+                                <div id="quiz-deploy-classes" class="quiz-deploy-classes"></div>
+                            </div>
+                            <input type="search" id="quiz-student-search" class="form-control quiz-class-search" placeholder="학생 이름 · 학년 · 반으로 찾기">
                             <div id="quiz-student-list" class="quiz-student-list"></div>
                         </div>
                         <div class="quiz-deploy-side">
@@ -3380,7 +3387,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261206-quiz20"></script>
+    <script src="/static/js/quiz_admin.js?v=20261206-quiz22"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

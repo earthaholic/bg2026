@@ -12,6 +12,7 @@
         draft: null,
         classes: [],
         classId: null,
+        classesCollapsed: false,
         students: [],
         picked: [],
         deployment: null,
@@ -747,12 +748,33 @@
     function renderDeployClasses() {
         var box = el('quiz-deploy-classes');
         if (!box) return;
+        var picker = box.closest ? box.closest('.quiz-class-picker') : null;
+        var count = el('quiz-deploy-class-count');
+        var toggle = el('btn-quiz-toggle-classes');
+        var query = ((el('quiz-student-search') || {}).value || '').trim();
         box.innerHTML = '';
         if (!state.classes.length) {
             box.appendChild(make('span', 'quiz-deploy-classes-empty', '배정된 반이 없습니다. 학생을 직접 찾아 골라 주세요.'));
+            if (count) count.textContent = '0개';
+            if (toggle) toggle.classList.add('hidden');
             return;
         }
-        state.classes.forEach(function (item) {
+        var shown = state.classes.filter(function (item) {
+            if (!query) return true;
+            return (item.name || '').indexOf(query) !== -1 || (item.teacher || '').indexOf(query) !== -1;
+        });
+        if (count) count.textContent = shown.length + '개';
+        if (toggle) {
+            toggle.classList.toggle('hidden', !shown.length);
+            toggle.textContent = state.classesCollapsed ? '펼치기' : '접기';
+            toggle.setAttribute('aria-expanded', state.classesCollapsed ? 'false' : 'true');
+        }
+        if (picker) picker.classList.toggle('is-collapsed', !!state.classesCollapsed);
+        if (!shown.length) {
+            box.appendChild(make('span', 'quiz-deploy-classes-empty', '찾는 반이 없습니다.'));
+            return;
+        }
+        shown.forEach(function (item) {
             var button = make('button', 'quiz-class-chip' + (item.is_today ? ' today' : ''));
             button.type = 'button';
             button.title = (item.teacher || '') + ' · 이 반 학생 모두 담기';
@@ -765,6 +787,11 @@
             });
             box.appendChild(button);
         });
+    }
+
+    function toggleDeployClasses() {
+        state.classesCollapsed = !state.classesCollapsed;
+        renderDeployClasses();
     }
 
     function addClassStudents(classId) {
@@ -1918,12 +1945,14 @@
             studentSearch.addEventListener('input', function () {
                 if (studentSearchTimer) clearTimeout(studentSearchTimer);
                 var query = studentSearch.value;
+                renderDeployClasses();
                 renderDeployStudents();
                 studentSearchTimer = setTimeout(function () { searchDeployStudents(query); }, 350);
             });
         }
         var clearPicked = el('btn-quiz-clear-picked');
-        if (clearPicked) clearPicked.addEventListener('click', function () {
+        var classToggle = el('btn-quiz-toggle-classes');
+        if (classToggle) classToggle.addEventListener('click', toggleDeployClasses);        if (clearPicked) clearPicked.addEventListener('click', function () {
             state.picked = [];
             renderDeployStudents();
             renderPickedStudents();
