@@ -881,9 +881,21 @@
         return classItems.length ? classItems[0] : items[0];
     }
 
+    function deploymentTeacher(item) {
+        return item ? (item.teacher_name || item.teacher_username || '') : '';
+    }
+
+    /* 선택 상자에서는 연도를 빼고 월-일 시:분만 보여 준다. */
+    function shortDateTime(value) {
+        if (!value) return '-';
+        return String(value).slice(5, 16).replace('T', ' ');
+    }
+
     function deploymentLabel(item) {
         var where = item.class_id > 0 ? (item.class_name || '수업') : '테스트 풀기';
-        return formatDateTime(item.created_at) + ' · ' + where + ' · 제출 ' + (item.attempts || 0) + '건';
+        var who = isStaff() ? deploymentTeacher(item) : '';
+        return shortDateTime(item.created_at) + (who ? ' · ' + who : '') + ' · ' + where
+            + ' · 제출 ' + (item.attempts || 0) + '건';
     }
 
     function renderDeploymentPicker(items, selectedId) {
@@ -911,8 +923,13 @@
         api('/api/user/quiz-deployments/' + deploymentId + '/results').then(function (data) {
             state.results = data;
             el('quiz-results-title').textContent = data.set_title || '문제지 결과';
-            el('quiz-results-sub').textContent = (data.class_name || '') + ' · '
-                + formatDateTime(data.created_at) + ' · 만점 ' + data.max_score + '점';
+            var owner = isStaff()
+                ? deploymentTeacher((state.usages || []).filter(function (item) {
+                    return item.id === data.id;
+                })[0])
+                : '';
+            el('quiz-results-sub').textContent = (data.class_name || '') + (owner ? ' · ' + owner : '')
+                + ' · ' + formatDateTime(data.created_at) + ' · 만점 ' + data.max_score + '점';
             var total = (data.student_count || 0) + (data.anonymous_count || 0);
             el('quiz-stat-submitted').textContent = data.submitted + ' / ' + total;
             el('quiz-stat-average').textContent = data.average + ' / ' + data.max_score;

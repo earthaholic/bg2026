@@ -39,6 +39,14 @@ test('배포를 바꾸면 그 배포의 결과를 다시 불러온다', () => {
     assert.match(admin, /function loadDeploymentResults\(deploymentId\)/);
 });
 
+test('관리 선생님 이상은 배포 이력에서 담당 선생님까지 본다', () => {
+    assert.match(admin, /function deploymentTeacher\(item\) \{/);
+    assert.match(admin, /function shortDateTime\(value\)/);
+    assert.match(admin, /var who = isStaff\(\) \? deploymentTeacher\(item\) : '';/);
+    assert.match(admin, /var owner = isStaff\(\)/);
+    assert.match(admin, /\+ \(owner \? ' · ' \+ owner : ''\)/);
+});
+
 test('응답이 없는 배포는 안내 문구를 보여 준다', () => {
     assert.match(admin, /이 배포에는 응답 기록이 없습니다\./);
     assert.match(css, /\.quiz-results-pick\s*\{[^}]*display:\s*flex/);

@@ -578,13 +578,17 @@ def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_cur
     """문제지를 배포한 이력을 최근 순으로 돌려준다.
 
     결과 화면이 지난 배포를 골라 볼 수 있도록 배포 하나하나를 응답 건수와 함께 준다.
+    관리 선생님 이상은 다른 선생님이 낸 결과까지 모두 보고, 누가 낸 것인지도 안다.
     """
     conn = get_db_connection()
     try:
         _require_set(conn, set_id)
         rows = conn.execute(
-            '''SELECT d.*, (SELECT COUNT(*) FROM QuizAttempts a WHERE a.DeploymentId = d.id) AS Attempts
-               FROM QuizDeployments d WHERE d.SetId = ? ORDER BY d.id DESC LIMIT 200''',
+            '''SELECT d.*, (SELECT COUNT(*) FROM QuizAttempts a WHERE a.DeploymentId = d.id) AS Attempts,
+                      COALESCE(u.name, '') AS TeacherName
+               FROM QuizDeployments d
+               LEFT JOIN _app_users u ON u.username = d.TeacherUsername
+               WHERE d.SetId = ? ORDER BY d.id DESC LIMIT 200''',
             (set_id,),
         ).fetchall()
         items = []
@@ -601,6 +605,8 @@ def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_cur
                 'set_id': item['SetId'],
                 'class_id': item['ClassId'],
                 'class_name': item['ClassName'],
+                'teacher_username': item['TeacherUsername'] or '',
+                'teacher_name': item['TeacherName'] or '',
                 'status': _deployment_status(item),
                 'created_at': item['CreatedAt'],
                 'closes_at': item['ClosesAt'],

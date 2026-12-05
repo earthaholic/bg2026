@@ -526,7 +526,7 @@
     "name": "read_list_deployments",
     "method": "GET",
     "path": "/api/user/quizzes/{set_id}/deployments",
-    "description": "조회 전용: /api/user/quizzes/{set_id}/deployments. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 문제지를 배포한 이력을 최근 순으로 돌려준다.\n\n결과 화면이 지난 배포를 골라 볼 수 있도록 배포 하나하나를 응답 건수와 함께 준다.",
+    "description": "조회 전용: /api/user/quizzes/{set_id}/deployments. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 문제지를 배포한 이력을 최근 순으로 돌려준다.\n\n결과 화면이 지난 배포를 골라 볼 수 있도록 배포 하나하나를 응답 건수와 함께 준다.\n관리 선생님 이상은 다른 선생님이 낸 결과까지 모두 보고, 누가 낸 것인지도 안다.",
     "inputSchema": {
       "type": "object",
       "properties": {

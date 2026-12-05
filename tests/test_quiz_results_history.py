@@ -35,6 +35,10 @@ class QuizDeploymentHistoryTests(unittest.TestCase):
             CREATE TABLE Classes (Id INTEGER PRIMARY KEY, ClassName TEXT,
                 TeacherUsername TEXT, DayOfWeek TEXT, StartTime TEXT);
             CREATE TABLE ClassStudents (ClassId INTEGER, StudentId INTEGER, IsSpecial INTEGER DEFAULT 0);
+            CREATE TABLE _app_users (username TEXT UNIQUE NOT NULL, password_hash TEXT DEFAULT '',
+                role TEXT DEFAULT 'teacher', name TEXT NOT NULL DEFAULT '');
+            INSERT INTO _app_users(username, role, name) VALUES ('kim', 'teacher', '김 선생님');
+            INSERT INTO _app_users(username, role, name) VALUES ('lee', 'teacher', '이 선생님');
             INSERT INTO Students(rowid, Id, Name) VALUES (1, 101, '가 학생');
             INSERT INTO Students(rowid, Id, Name) VALUES (2, 102, '나 학생');
             INSERT INTO Classes(Id, ClassName, TeacherUsername, DayOfWeek, StartTime)
@@ -133,6 +137,20 @@ class QuizDeploymentHistoryTests(unittest.TestCase):
         theirs, _ = self.deploy(class_id=8, class_name='남의 반', teacher='lee')
         ids = [item['id'] for item in quiz.list_deployments(self.set_id, current_user=STAFF)['items']]
         self.assertEqual(sorted(ids), sorted([mine, theirs]))
+
+    def test_staff_sees_who_made_each_deployment(self):
+        mine, _ = self.deploy(class_id=7, class_name='내 반', teacher='kim')
+        theirs, _ = self.deploy(class_id=8, class_name='남의 반', teacher='lee')
+        names = {item['id']: item['teacher_name']
+                 for item in quiz.list_deployments(self.set_id, current_user=STAFF)['items']}
+        self.assertEqual(names[mine], '김 선생님')
+        self.assertEqual(names[theirs], '이 선생님')
+        # 이름이 없는 계정은 아이디로 대신한다.
+        nobody, _ = self.deploy(class_id=8, class_name='남의 반', teacher='park')
+        found = [item for item in quiz.list_deployments(self.set_id, current_user=STAFF)['items']
+                 if item['id'] == nobody][0]
+        self.assertEqual(found['teacher_name'], '')
+        self.assertEqual(found['teacher_username'], 'park')
 
 
 if __name__ == '__main__':

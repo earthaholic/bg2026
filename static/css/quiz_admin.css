@@ -137,7 +137,7 @@
 .quiz-qstat-track i.none { background: rgba(148, 163, 184, .35); }
 .quiz-results-pick { display: flex; align-items: center; gap: .4rem; flex: none; }
 .quiz-results-pick span { font-size: .72rem; color: var(--text-dim); white-space: nowrap; }
-.quiz-results-select { width: auto; max-width: 320px; min-width: 210px; font-size: .78rem; padding: .35rem .5rem; }
+.quiz-results-select { width: auto; max-width: 380px; min-width: 230px; font-size: .78rem; padding: .35rem .5rem; }
 #view-quiz-results .quiz-editor-head { flex-wrap: wrap; }
 @media (max-width: 700px) {
     .quiz-results-pick { width: 100%; }
