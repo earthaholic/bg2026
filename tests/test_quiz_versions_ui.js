@@ -30,7 +30,8 @@ test('결과 화면은 낼 때의 버전과 지금 문항 차이를 알려 준�
     assert.match(admin, /function renderResultsVersionNote\(data\)/);
     assert.match(admin, /'차 버전 ' \+ data\.question_count \+ '문항'/);
     assert.match(admin, /data\.current_question_count !== data\.question_count/);
-    assert.match(admin, /다시 내면 새 버전으로 남습니다/);
+    assert.match(admin, /바뀐 문제로 내려면 사용하기로 새 링크를 만들어 주세요/);
+    assert.match(admin, /'이 링크로 낸 응답은 낼 때의 '/);
 });
 
 test('응답 상세는 시험 일자와 버전, 지금 문제지에 없는 문항을 표시한다', () => {
@@ -40,7 +41,7 @@ test('응답 상세는 시험 일자와 버전, 지금 문제지에 없는 문�
     assert.match(admin, /'지금 문제지에 없음'/);
 });
 
-test('배포 이력은 익명 응시와 버전을 함께 표시한다', () => {
+test('배포 이력은 익명 응시와 버전·문항 수를 함께 표시한다', () => {
     assert.match(admin, /item\.mode === 'open' \? '익명 응시'/);
-    assert.match(admin, /var version = item\.version_no \? ' · ' \+ item\.version_no \+ '차 버전' : '';/);
+    assert.match(admin, /\+ \(item\.question_count \? ' ' \+ item\.question_count \+ '문항' : ''\)/);
 });

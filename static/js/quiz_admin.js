@@ -1023,7 +1023,9 @@
             : item.mode === 'preview' ? '테스트 풀기'
             : (item.class_name || '수업');
         var who = isStaff() ? deploymentTeacher(item) : '';
-        var version = item.version_no ? ' · ' + item.version_no + '차 버전' : '';
+        var version = item.version_no
+            ? ' · ' + item.version_no + '차 버전' + (item.question_count ? ' ' + item.question_count + '문항' : '')
+            : '';
         return shortDateTime(item.created_at) + (who ? ' · ' + who : '') + ' · ' + where + version
             + ' · 제출 ' + (item.attempts || 0) + '건';
     }
@@ -1127,17 +1129,18 @@
         }).catch(function (error) { notify(error.message); });
     }
 
-    /* 결과를 남긴 뒤에 문제를 늘리거나 줄였으면, 결과가 그때 버전을 보여 준다는 것을 알린다. */
+    /* 결과를 남긴 뒤에 문제를 늘리거나 줄였으면, 이 링크가 그때 문항 기준임을 분명히 알린다. */
     function renderResultsVersionNote(data) {
         var note = el('quiz-results-version-note');
         if (!note) return;
         var parts = [];
         if (data.version_no) {
-            parts.push('이 결과는 낼 때의 ' + data.version_no + '차 버전(' + data.question_count + '문항) 기준입니다.');
+            parts.push('이 링크로 낸 응답은 낼 때의 ' + data.version_no + '차 버전(' + data.question_count + '문항) 기준입니다.');
         }
         if (data.questions_changed || (data.version_no && data.current_question_count !== data.question_count)) {
             parts.push('지금 문제지는 ' + data.current_question_count + '문항'
-                + (data.current_version_no ? ' · ' + data.current_version_no + '차 버전' : '') + '이라, 다시 내면 새 버전으로 남습니다.');
+                + (data.current_version_no ? ' · ' + data.current_version_no + '차 버전' : '')
+                + '이라, 바뀐 문제로 내려면 사용하기로 새 링크를 만들어 주세요.');
         }
         note.textContent = parts.join(' ');
         note.classList.toggle('hidden', !parts.length);

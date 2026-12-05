@@ -278,7 +278,7 @@ def _question_row(row) -> Dict[str, Any]:
 
 def _public_question(row) -> Dict[str, Any]:
     """학생 화면에 내려 줄 문항. 정답·해설은 넣지 않는다."""
-    data = _question_row(row)
+    data = row if isinstance(row, dict) else _question_row(row)
     payload = {
         'id': data['id'],
         'order_no': data['order_no'],
@@ -613,6 +613,18 @@ def _deployment_questions(conn, deployment):
     return 0, _snapshot_questions(conn, deployment['SetId'])
 
 
+def _deployment_question_data(conn, deployment) -> List[Dict[str, Any]]:
+    """학생 화면과 채점에 쓸 문항.
+
+    낸 뒤에 문제를 줄이거나 늘려도 링크는 **낸 때의 문항**을 그대로 쓰고, 점수 만점도
+    그 문항으로 센다. 테스트 풀기는 선생님이 고친 내용을 바로 보아야 하므로 지금 문항을 쓴다.
+    """
+    if _deployment_mode(deployment) == 'preview':
+        return _snapshot_questions(conn, deployment['SetId'])
+    _, questions = _deployment_questions(conn, deployment)
+    return questions
+
+
 def _normalize_exam_date(value: Any) -> str:
     """시험 일자를 YYYY-MM-DD로 다듬는다. 비었거나 오늘 이후면 빈 값."""
     text = _clean_text(value, 10)
@@ -853,7 +865,8 @@ def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_cur
         _require_set(conn, set_id)
         rows = conn.execute(
             '''SELECT d.*, (SELECT COUNT(*) FROM QuizAttempts a WHERE a.DeploymentId = d.id) AS Attempts,
-                      COALESCE(u.name, '') AS TeacherName, COALESCE(v.VersionNo, 0) AS VersionNo
+                      COALESCE(u.name, '') AS TeacherName, COALESCE(v.VersionNo, 0) AS VersionNo,
+                      COALESCE(v.QuestionCount, 0) AS QuestionCount
                FROM QuizDeployments d
                LEFT JOIN _app_users u ON u.username = d.TeacherUsername
                LEFT JOIN QuizVersions v ON v.id = d.VersionId
@@ -871,6 +884,7 @@ def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_cur
                 'class_name': item['ClassName'],
                 'mode': _deployment_mode(item),
                 'version_no': item['VersionNo'] or 0,
+                'question_count': item['QuestionCount'] or 0,
                 'teacher_username': item['TeacherUsername'] or '',
                 'teacher_name': item['TeacherName'] or '',
                 'status': _deployment_status(item),
@@ -1966,7 +1980,8 @@ def public_quiz(token: str):
     try:
         deployment = _active_deployment(conn, token)
         set_row = _require_set(conn, deployment['SetId'])
-        questions = [_public_question(item) for item in _question_rows(conn, deployment['SetId'])]
+        # 링크는 낸 때의 문항으로 고정한다. 낸 뒤에 문제를 줄여도 이 링크의 만점은 그대로다.
+        questions = [_public_question(item) for item in _deployment_question_data(conn, deployment)]
         mode = _deployment_mode(deployment)
         preview = mode == 'preview'
         open_mode = mode == 'open'
@@ -2004,7 +2019,8 @@ def public_submit(token: str, payload: PublicSubmit):
     try:
         deployment = _active_deployment(conn, token)
         set_row = _require_set(conn, deployment['SetId'])
-        questions = [_question_row(item) for item in _question_rows(conn, deployment['SetId'])]
+        # 채점도 학생 화면과 같은 문항(낸 때의 버전)으로 한다.
+        questions = _deployment_question_data(conn, deployment)
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지입니다.')
 

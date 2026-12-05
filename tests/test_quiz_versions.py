@@ -156,6 +156,47 @@ class QuizVersionTests(unittest.TestCase):
         self.assertEqual(data['use_count'], 1)
         self.assertEqual(data['deployment_count'], 2)
 
+    def test_old_link_keeps_its_own_question_set(self):
+        """낸 뒤에 문항을 줄여도 그 링크의 만점은 낼 때 문항 수 그대로다."""
+        deployment = self.deploy()
+        self.assertEqual(len(quiz.public_quiz(deployment['token'])['questions']), 2)
+
+        removed = [item['id'] for item in self.questions()[1:]]
+        for question_id in removed:
+            quiz.delete_question(self.set_id, question_id, current_user=STAFF)
+        self.assertEqual(len(quiz._question_rows(self.conn, self.set_id)), 1)
+
+        # 같은 링크는 여전히 낼 때의 2문항을 보여 주고, 그 만점으로 채점한다.
+        public = quiz.public_quiz(deployment['token'])
+        self.assertEqual(len(public['questions']), 2)
+        question_ids = [question['id'] for question in public['questions']]
+        quiz.public_submit(deployment['token'], quiz.PublicSubmit(
+            student_id=1, answers={str(question_ids[0]): 0, str(question_ids[1]): ['밤']}))
+        attempt = self.conn.execute('SELECT AutoScore, MaxScore FROM QuizAttempts').fetchone()
+        self.assertEqual((attempt['AutoScore'], attempt['MaxScore']), (1, 2))
+
+        results = quiz.deployment_results(deployment['id'], current_user=STAFF)
+        self.assertEqual(results['max_score'], 2)
+        self.assertEqual(results['question_count'], 2)
+        self.assertEqual((results['students'][0]['score'], results['students'][0]['max_score']), (1, 2))
+
+        # 새로 배포하면 줄어든 문항으로 나가고 그 만점으로 채점된다.
+        redeployed = self.deploy()
+        self.assertEqual(redeployed['version_no'], 2)
+        self.assertEqual(len(quiz.public_quiz(redeployed['token'])['questions']), 1)
+        quiz.public_submit(redeployed['token'], quiz.PublicSubmit(
+            student_id=1, answers={str(quiz._question_rows(self.conn, self.set_id)[0]['id']): 0}))
+        newest = self.conn.execute(
+            'SELECT AutoScore, MaxScore FROM QuizAttempts ORDER BY id DESC').fetchone()
+        self.assertEqual((newest['AutoScore'], newest['MaxScore']), (1, 1))
+
+    def test_preview_follows_current_questions(self):
+        preview = quiz.start_preview(self.set_id, REQUEST, minutes=60, current_user=STAFF)
+        quiz.delete_question(self.set_id, self.questions()[1]['id'], current_user=STAFF)
+        public = quiz.public_quiz(preview['token'])
+        self.assertTrue(public['preview'])
+        self.assertEqual(len(public['questions']), 1)
+
     def test_deleting_quiz_removes_versions(self):
         self.deploy()
         quiz.delete_quiz(self.set_id, force=True, current_user=STAFF)

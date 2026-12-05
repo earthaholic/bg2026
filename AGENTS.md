@@ -468,3 +468,9 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 학생 고르기 목록은 `GET /api/user/quizzes/{set_id}/students`(`q`, `class_id`, `include_ended`, 최대 300명)가 이름·학년·반 이름·수업 종료·휴강 여부와 함께 준다. 일반 선생님은 본인 수업 학생만 나온다.
 - 배포 이름(`ClassName`)은 한 명이면 그 학생 이름, 여러 명이면 `학생 N명`이다. 결과 이력·교실 화면·결과 머리말이 이 이름을 쓴다. 목록의 `사용 N회`는 수업·학생 선택 배포 수를 세고, `deployment_count`는 익명 응시·테스트까지 합친 수다.
 - 검증: `tests/test_quiz_deploy_students.py`, `node --test tests/test_quiz_deploy_students_ui.js`.
+
+## 낸 링크의 문항 고정
+- 학생 화면·채점은 `_deployment_question_data()`가 배포의 버전 문항을 쓴다(테스트 풀기는 지금 문항). 그래서 낸 뒤에 문제를 줄이거나 늘려도 **그 링크의 문항 수·만점은 낼 때 그대로**이고, `QuizAttempts.MaxScore`도 그 문항으로 채점한 값이 저장된다.
+- 증상(고침): 15문항으로 낸 링크에서 문제를 12문항으로 줄인 뒤 같은 링크로 다시 풀면, 학생 화면은 12문항인데 결과는 1차 버전 15문항 기준이라 점수가 `1/15`로 어긋났다. 이제 같은 링크는 15문항으로 나가고 15점 만점으로 채점되며, 12문항으로 내려면 새로 배포해야 한다.
+- 결과 화면은 `이 링크로 낸 응답은 낼 때의 N차 버전(M문항) 기준입니다`라는 안내와 함께, 지금 문제지와 다르면 `바뀐 문제로 내려면 사용하기로 새 링크를 만들어 주세요`를 보여 준다. 배포 이력 선택 상자에는 버전과 문항 수를 함께 표시해 15문항·12문항 배포를 구분한다.
+- 검증: `tests/test_quiz_versions.py`의 `test_old_link_keeps_its_own_question_set`, `test_preview_follows_current_questions`.
