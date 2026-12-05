@@ -83,7 +83,7 @@ class QuizFlowTests(unittest.TestCase):
                 quiz.ImportQuestion(type='choice', prompt='고른 낱말은?',
                                     options=['저물다', '가로등'], answer=['0']),
                 quiz.ImportQuestion(type='order', prompt='차례대로',
-                                    options=['가', '나', '다'], points=2),
+                                    options=['가', '나', '다']),
             ],
         ), current_user=STAFF)
         return created['id']
@@ -117,6 +117,26 @@ class QuizFlowTests(unittest.TestCase):
         self.assertEqual([row['Type'] for row in rows], ['choice', 'order'])
         self.assertEqual({row['SectionIndex'] for row in rows}, {0})
 
+    def test_points_are_not_kept(self):
+        """배점은 받지 않는다. 만점은 문항 수다."""
+        created = quiz.import_quiz(quiz.ImportPayload(title='배점 확인', questions=[
+            {'type': 'choice', 'prompt': '가?', 'options': ['가', '나'], 'answer': ['0'], 'points': 5},
+            {'type': 'choice', 'prompt': '나?', 'options': ['가', '나'], 'answer': ['1'], 'points': 3},
+        ]), current_user=STAFF)
+        self.assertEqual(created['max_score'], 2)
+        points = [row['Points'] for row in self.conn.execute(
+            'SELECT Points FROM QuizQuestions WHERE SetId = ?', (created['id'],))]
+        self.assertEqual(points, [1, 1])
+
+    def test_startup_resets_leftover_points(self):
+        self.conn.execute('UPDATE QuizQuestions SET Points = 7 WHERE SetId = ?', (self.set_id,))
+        self.conn.commit()
+        quiz.init_quiz_tables(connection=self.conn)
+        self.conn.commit()
+        points = {row['Points'] for row in self.conn.execute(
+            'SELECT Points FROM QuizQuestions WHERE SetId = ?', (self.set_id,))}
+        self.assertEqual(points, {1})
+
     def test_anonymous_submit_keeps_duration(self):
         choice_id, order_id = [item[0] for item in self.questions()]
         quiz.public_submit(self.token, quiz.PublicSubmit(
@@ -126,7 +146,7 @@ class QuizFlowTests(unittest.TestCase):
         attempt = self.conn.execute('SELECT * FROM QuizAttempts').fetchone()
         self.assertEqual(attempt['IsAnonymous'], 1)
         self.assertEqual(attempt['DurationSec'], 95)
-        self.assertEqual(attempt['AutoScore'], 3)
+        self.assertEqual(attempt['AutoScore'], 2)
         # 익명 응시는 이름과 시험 일자로만 등록된다.
         self.assertEqual(attempt['StudentName'], '체험 학생')
         self.assertEqual(attempt['ExamDate'], '2026-11-30')
@@ -144,7 +164,7 @@ class QuizFlowTests(unittest.TestCase):
         self.assertTrue(anonymous['anonymous'])
         self.assertEqual(anonymous['exam_date'], '2026-11-30')
         self.assertEqual(anonymous['duration_sec'], 125)
-        self.assertEqual(anonymous['score'], 2)
+        self.assertEqual(anonymous['score'], 1)
         self.assertEqual(results['anonymous_count'], 1)
         self.assertEqual(results['average_duration_sec'], 125)
         self.assertEqual(results['submitted'], 1)

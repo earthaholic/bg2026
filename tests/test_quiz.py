@@ -103,11 +103,18 @@ class QuizGradingTests(unittest.TestCase):
         self.assertFalse(detail['1']['correct'])
 
     def test_order_compares_sequence(self):
-        items = [question(1, 'order', points=2, options=['가', '나', '다'])]
+        items = [question(1, 'order', options=['가', '나', '다'])]
         score, _ = quiz.grade_answers(items, {'1': ['가', '나', '다']})
-        self.assertEqual(score, 2)
+        self.assertEqual(score, 1)
         score, _ = quiz.grade_answers(items, {'1': ['나', '가', '다']})
         self.assertEqual(score, 0)
+
+    def test_points_are_ignored_and_score_counts_questions(self):
+        items = [question(1, 'choice', points=5, options=['가', '나'], answer=['0']),
+                 question(2, 'choice', points=3, options=['가', '나'], answer=['0'])]
+        self.assertEqual(quiz.max_score_of(items), 2)
+        score, _ = quiz.grade_answers(items, {'1': 0, '2': 0})
+        self.assertEqual(score, 2)
 
 
 

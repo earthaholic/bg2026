@@ -62,7 +62,7 @@ class QuizBookPreviewTests(unittest.TestCase):
         payload = {'title': '시험 문제지', 'book_title': '', 'questions': [
             {'type': 'choice', 'prompt': '무엇?', 'options': ['가', '나'], 'answer': ['0']},
             {'type': 'blank', 'prompt': '빈칸 ___ 을 채우세요.', 'options': ['가', '나'],
-             'answer': ['가'], 'points': 2},
+             'answer': ['가']},
         ]}
         payload.update(meta)
         return quiz.import_quiz(quiz.ImportPayload(**payload), current_user=STAFF)
@@ -138,8 +138,8 @@ class QuizBookPreviewTests(unittest.TestCase):
         result = quiz.public_submit(preview['token'], quiz.PublicSubmit(
             anonymous=True, duration_sec=45, answers=answers))
         self.assertTrue(result['preview'])
-        self.assertEqual(result['score'], 3)
-        self.assertEqual(result['max_score'], 3)
+        self.assertEqual(result['score'], 2)
+        self.assertEqual(result['max_score'], 2)
         self.assertEqual(len(result['items']), 2)
         self.assertTrue(result['items'][0]['correct'])
         self.assertEqual(result['items'][0]['expected'], ['0'])

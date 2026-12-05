@@ -373,9 +373,9 @@ def parse_any(text: str) -> Dict[str, Any]:
 def format_summary(parsed: Dict[str, Any]) -> str:
     """해석 결과를 사람이 확인하기 좋게 짧게 보여 준다."""
     label = {'choice': '객관식', 'match': '짝 연결', 'blank': '빈칸', 'order': '순서'}
-    total = sum(item['points'] for item in parsed['questions'])
-    rows = ['%d문항 · 만점 %d점' % (len(parsed['questions']), total)]
-    for index, item in enumerate(parsed['questions'], start=1):
-        rows.append('%d. [%s] %d점 %s' % (index, label.get(item['type'], item['type']),
-                                          item['points'], item['prompt'][:40]))
+    questions = parsed['questions']
+    rows = ['%d문항' % len(questions)]
+    for index, item in enumerate(questions, start=1):
+        rows.append('%d. [%s] %s' % (index, label.get(item['type'], item['type']),
+                                    item['prompt'][:40]))
     return '\n'.join(rows)

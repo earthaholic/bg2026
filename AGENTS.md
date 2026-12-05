@@ -456,7 +456,7 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 ## 문제 버전 보관
 - `QuizVersions`가 낼 때의 문항 스냅숏(`QuestionsJson`)을 버전 번호와 함께 보관한다. 배포·테스트·익명 응시를 만들 때 `ensure_quiz_version()`이 문항 지문(`ContentHash`)을 비교해, 같으면 최근 버전을 다시 쓰고 다르면 다음 번호를 만든다. 배포와 응답은 `VersionId`를 남긴다.
 - 결과·문항별 정답률·응답 상세는 `_deployment_questions()`로 **낼 때의 버전**을 읽는다. 그래서 결과를 남긴 뒤 문항을 늘리거나 줄여도 지난 응답·정답률이 그대로 남고, 지운 문항은 응답 상세에서 `지금 문제지에 없음`으로 표시한다. 버전이 없는 옛 배포는 지금 문항으로 대체한다.
-- `GET /api/user/quizzes/{set_id}/versions`가 버전 목록(문항 수·만점·배포 횟수·최근 여부)과 `changed_since_latest`를 준다. 편집 헤더의 `버전 N` 버튼이 이 목록을 열고, 결과 화면은 `이 결과는 낼 때의 N차 버전(M문항) 기준입니다`와 지금 문항과의 차이를 안내한다.
+- `GET /api/user/quizzes/{set_id}/versions`가 버전 목록(문항 수·배포 횟수·최근 여부)과 `changed_since_latest`를 준다. 편집 헤더의 `버전 N` 버튼이 이 목록을 열고, 결과 화면은 `이 결과는 낼 때의 N차 버전(M문항) 기준입니다`와 지금 문항과의 차이를 안내한다.
 - 문제지 삭제(`force`)는 남은 버전도 함께 지운다. `_set_row()`의 `deployment_count`는 익명 응시·테스트까지 합친 배포 수이며, 목록의 `결과` 버튼은 `use_count`가 0이어도 `deployment_count`가 있으면 보인다.
 - 검증: `tests/test_quiz_versions.py`, `node --test tests/test_quiz_versions_ui.js`.
 
@@ -470,8 +470,8 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 검증: `tests/test_quiz_deploy_students.py`, `node --test tests/test_quiz_deploy_students_ui.js`.
 
 ## 낸 링크의 문항 고정
-- 학생 화면·채점은 `_deployment_question_data()`가 배포의 버전 문항을 쓴다(테스트 풀기는 지금 문항). 그래서 낸 뒤에 문제를 줄이거나 늘려도 **그 링크의 문항 수·만점은 낼 때 그대로**이고, `QuizAttempts.MaxScore`도 그 문항으로 채점한 값이 저장된다.
-- 증상(고침): 15문항으로 낸 링크에서 문제를 12문항으로 줄인 뒤 같은 링크로 다시 풀면, 학생 화면은 12문항인데 결과는 1차 버전 15문항 기준이라 점수가 `1/15`로 어긋났다. 이제 같은 링크는 15문항으로 나가고 15점 만점으로 채점되며, 12문항으로 내려면 새로 배포해야 한다.
+- 학생 화면·채점은 `_deployment_question_data()`가 배포의 버전 문항을 쓴다(테스트 풀기는 지금 문항). 그래서 낸 뒤에 문제를 줄이거나 늘려도 **그 링크의 문항 수(=만점)는 낼 때 그대로**이고, `QuizAttempts.MaxScore`도 그 문항으로 채점한 값이 저장된다.
+- 증상(고침): 15문항으로 낸 링크에서 문제를 12문항으로 줄인 뒤 같은 링크로 다시 풀면, 학생 화면은 12문항인데 결과는 1차 버전 15문항 기준이라 점수가 `1/15`로 어긋났다. 이제 같은 링크는 15문항으로 나가고 15점(문항 수) 만점으로 채점되며, 12문항으로 내려면 새로 배포해야 한다.
 - 결과 화면은 `이 링크로 낸 응답은 낼 때의 N차 버전(M문항) 기준입니다`라는 안내와 함께, 지금 문제지와 다르면 `바뀐 문제로 내려면 사용하기로 새 링크를 만들어 주세요`를 보여 준다. 배포 이력 선택 상자에는 버전과 문항 수를 함께 표시해 15문항·12문항 배포를 구분한다.
 - 검증: `tests/test_quiz_versions.py`의 `test_old_link_keeps_its_own_question_set`, `test_preview_follows_current_questions`.
 
@@ -486,3 +486,9 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - `renderResultsMatrix()`가 문항별 답안표를 그린다. 머리글은 `번호·문제·정답·<학생 이름…>·정답률`, 행은 문항이며 맨 아래에 `점수` 행이 붙는다. 답은 `answerText()`로 글자로 풀고, `student.detail`로 ○(정답)·×(오답)을 붙이며 미제출·미응답은 `응답 없음`/빈칸이다. 순서 문항의 정답은 `→`로 잇는다.
 - `.quiz-matrix-scroll`이 세로 62vh까지 스크롤하며, 번호·문제 열과 머리글은 sticky로 고정한다. 학생이 많으면 가로로 넘긴다.
 - 검증: `node --test tests/test_quiz_answer_matrix_ui.js`.
+
+## 문제지 채점은 문항 수 기준
+- 문항별 배점은 없앴다. `_validate_question()`이 `points` 를 받지 않고 항상 1로 저장하며, `max_score_of()`는 문항 수, `grade_answers()`는 맞힌 문항 수를 점수로 센다. `QuizQuestions.Points` 는 호환용으로만 남기고 시작 시 1로 맞춘다(과거 버전 스냅숏은 그대로 둔다).
+- 편집기에서 배점 입력을 없앴고(`#quiz-field-points` 삭제), 나무 목록·배포 요약·결과 머리말·버전 목록에서 `만점` 표기를 걷어냈다. 점수는 `맞힌 문항 / 전체 문항`으로만 보인다.
+- 초안(`quiz_draft.parse_*`)은 예전 `(2점)`·`배점: 2` 표기를 계속 읽어내지만 값은 버린다. 초안 요약(`format_summary`)과 CLI 출력도 문항 수만 보여 준다.
+- 검증: `tests/test_quiz.py`(`test_points_are_ignored_and_score_counts_questions`), `tests/test_quiz_feedback.py`(`test_points_are_not_kept`, `test_startup_resets_leftover_points`).

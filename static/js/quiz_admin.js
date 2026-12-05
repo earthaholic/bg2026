@@ -229,7 +229,7 @@
         button.appendChild(make('span', 'quiz-tree-no', String(question.order_no)));
         var text = make('span', 'quiz-tree-text');
         text.appendChild(make('b', null, question.prompt || '(문제 없음)'));
-        text.appendChild(make('i', null, question.type_label + ' · ' + question.points + '점'));
+        text.appendChild(make('i', null, question.type_label));
         button.appendChild(text);
         button.addEventListener('click', function () { selectQuestion(question.id); });
         return button;
@@ -417,7 +417,6 @@
         el('quiz-form-empty').classList.add('hidden');
         el('quiz-form-fields').classList.remove('hidden');
         el('quiz-field-type').value = question.type;
-        el('quiz-field-points').value = String(question.points);
         el('quiz-field-prompt').value = question.prompt || '';
         el('quiz-field-sample').value = question.sample_answer || '';
         el('quiz-field-explain').value = question.explanation || '';
@@ -434,7 +433,6 @@
             prompt: '',
             options: [],
             answer: [],
-            points: 1,
             sample_answer: '',
             explanation: ''
         };
@@ -446,7 +444,6 @@
         el('quiz-form-empty').classList.add('hidden');
         el('quiz-form-fields').classList.remove('hidden');
         el('quiz-field-type').value = 'choice';
-        el('quiz-field-points').value = '1';
         el('quiz-field-prompt').value = '';
         el('quiz-field-sample').value = '';
         el('quiz-field-explain').value = '';
@@ -518,7 +515,6 @@
             prompt: prompt,
             options: [],
             answer: [],
-            points: Number(el('quiz-field-points').value || 1),
             sample_answer: el('quiz-field-sample').value.trim(),
             explanation: el('quiz-field-explain').value.trim()
         };
@@ -722,7 +718,7 @@
             el('quiz-deploy-set-title').textContent = state.set.title;
             var summary = el('quiz-deploy-summary');
             summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
-                + '문항 ' + (state.set.questions || []).length + '개 · 만점 ' + (state.set.max_score || 0) + '점';
+                + '문항 ' + (state.set.questions || []).length + '개';
             // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
             var preset = state.classId;
             state.classId = null;
@@ -1062,7 +1058,7 @@
                 })[0])
                 : '';
             el('quiz-results-sub').textContent = (data.class_name || '') + (owner ? ' · ' + owner : '')
-                + ' · ' + formatDateTime(data.created_at) + ' · 만점 ' + data.max_score + '점'
+                + ' · ' + formatDateTime(data.created_at)
                 + (data.version_no ? ' · ' + data.version_no + '차 버전 ' + data.question_count + '문항' : '');
             renderResultsVersionNote(data);
             renderResultsMatrix(data);
@@ -1556,7 +1552,7 @@
                 if (item.is_latest) head.appendChild(make('span', 'quiz-status done', '최근'));
                 row.appendChild(head);
                 row.appendChild(make('div', 'quiz-version-meta',
-                    '문항 ' + item.question_count + '개 · 만점 ' + item.max_score + '점 · '
+                    '문항 ' + item.question_count + '개 · '
                     + formatDateTime(item.created_at) + ' · 배포 ' + item.deployment_count + '회'));
                 list.appendChild(row);
             });

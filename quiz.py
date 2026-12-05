@@ -155,6 +155,8 @@ def init_quiz_tables(connection=None):
                      "WHERE Mode NOT IN ('class', 'preview', 'open')")
         conn.execute("UPDATE QuizAttempts SET ExamDate = substr(SubmittedAt, 1, 10) "
                      "WHERE ExamDate = '' AND SubmittedAt <> ''")
+        # 배점은 없앴다. 남아 있는 점수는 1점으로 맞춘다(과거 버전 스냅숏은 그대로 둔다).
+        conn.execute('UPDATE QuizQuestions SET Points = 1 WHERE Points <> 1')
         # 봄결드라이브 자료를 근거로 만든 문제지인지 남긴다.
         for column in ('SourceFileId', 'SourceFileName', 'SourceUrl'):
             if column not in _table_columns(conn, 'QuizSets'):
@@ -305,11 +307,12 @@ def _public_question(row) -> Dict[str, Any]:
 
 
 def max_score_of(questions: List[Dict[str, Any]]) -> int:
-    return sum(q['points'] for q in questions if q['type'] in AUTO_TYPES)
+    """만점은 문항 수다. 문항마다 1점으로 세고 배점은 두지 않는다."""
+    return sum(1 for q in questions if q['type'] in AUTO_TYPES)
 
 
 def grade_answers(questions: List[Dict[str, Any]], answers: Dict[str, Any]):
-    """문항별 채점 결과와 점수를 돌려준다. 서술형은 채점하지 않는다."""
+    """문항별 채점 결과와 점수를 돌려준다. 맞힌 문항 수가 점수다."""
     detail: Dict[str, Any] = {}
     score = 0
     for question in questions:
@@ -344,7 +347,7 @@ def grade_answers(questions: List[Dict[str, Any]], answers: Dict[str, Any]):
             received = _normalize_list(given)
             correct = bool(expected) and expected == received
         if correct:
-            score += question['points']
+            score += 1
         detail[str(question['id'])] = {
             'correct': correct,
             'given': given,
@@ -1042,7 +1045,7 @@ def _validate_question(payload: QuestionPayload) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail='알 수 없는 문항 유형입니다.')
     options = [_clean_text(item, 200) for item in (payload.options or []) if _clean_text(item, 200)]
     answer = [_clean_text(item, 200) for item in (payload.answer or []) if _clean_text(item, 200)]
-    points = max(0, min(20, _as_int(payload.points, 1)))
+    points = 1  # 문항마다 1점. 배점은 받지 않는다.
     if payload.type == 'choice':
         if len(options) < 2:
             raise HTTPException(status_code=400, detail='객관식은 보기가 2개 이상 필요합니다.')

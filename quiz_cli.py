@@ -232,8 +232,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
 
         print('문제지 %d번 · %s' % (payload['set_id'], payload['title']))
-        print('문항 %d개(이번에 %d개) · 만점 %d점' % (
-            payload['question_count'], payload['imported'], payload['max_score']))
+        print('문항 %d개(이번에 %d개)' % (
+            payload['question_count'], payload['imported']))
         if 'deployment' in payload:
             deployment = payload['deployment']
             print('배포: %s · %d명 · %s까지' % (deployment['class_name'],
