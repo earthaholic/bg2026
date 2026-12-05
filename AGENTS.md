@@ -419,6 +419,12 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 화면의 `문제 초안 넣기`는 같은 해석기를 쓴다. `POST /api/user/quizzes/import`에 `text`(줄글/JSON) 또는 `questions`(목록)를 보낸다.
 - 검증: `tests/test_quiz_draft.py`, `tests/test_quiz_feedback.py`, `tests/test_quiz.py`.
 
+## 문제지 결과의 배포 이력
+- 목록의 `결과`는 가장 최근 배포 하나를 보여 주지 않는다. `GET /api/user/quizzes/{set_id}/deployments`가 배포 이력을 최근 순으로 응답 건수와 함께 주고, 결과 화면 위쪽 `배포 이력`에서 다른 때를 골라 제출·정답률을 다시 본다. 배포는 그때의 수업 명단·응답을 그대로 보여 주므로 지난 수업의 결과가 사라지지 않는다.
+- 처음 열 때는 응답이 있는 가장 최근 배포 → 가장 최근 수업 배포 → 가장 최근 배포 순서로 고른다. 테스트 풀기(`ClassId=0`)는 배포만 만들고 응답을 기록하지 않으므로, 이것이 가장 최근이어도 결과 화면이 빈 채로 열리지 않는다. 응답이 없는 배포는 표에 안내 문구를 보여 준다.
+- 일반 선생님에게는 본인 수업 배포와 본인이 시작한 테스트 풀기만 보인다. 결과 조회 API의 기존 권한 검사는 그대로다.
+- 검증: `tests/test_quiz_results_history.py`, `node --test tests/test_quiz_results_history_ui.js`.
+
 ## 정산 종합 조회의 표시 대상
 - `/api/user/payroll/summary`는 선생님 행에서 선택 목록 숨김 계정(`hidden_from_teacher_options=1`)과 정산 제외 계정(`excluded_from_payroll=1`)을 빼고, 월 합계·연간 합계도 그 금액을 넣지 않는다. 화면은 `omitted_count`·`omitted_total`로 `숨김·정산 제외 선생님 N명은 표시하지 않습니다 (금액 합계 제외)`를 안내해 조용히 사라지지 않게 한다.
 - 표 머리글의 월 이름 옆 복사 버튼은 그 달 금액만 `이름 금액` 형식으로 한 줄씩 복사한다(문자로 보내는 형식). 화면에 보이는 이름 순서를 그대로 쓰고, 그 달 기록이 없는 선생님은 빼며 머리말·합계 줄은 넣지 않는다.

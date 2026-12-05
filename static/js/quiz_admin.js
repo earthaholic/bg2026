@@ -16,6 +16,8 @@
         pollTimer: null,
         tickTimer: null,
         results: null,
+        usages: [],
+        resultsDeploymentId: null,
         source: [],
         books: []
     };
@@ -150,13 +152,10 @@
             var resultButton = make('button', 'btn btn-sm btn-outline', '결과');
             resultButton.type = 'button';
             resultButton.addEventListener('click', function () {
-                api('/api/user/quizzes/' + item.id).then(function (data) {
-                    var last = (data.usages || [])[0];
-                    if (!last) { notify('아직 결과가 없습니다.'); return; }
-                    state.set = data;
-                    state.deployment = { id: last.id, class_name: last.class_name };
-                    go('quiz-results');
-                }).catch(function (problem) { notify(problem.message); });
+                go('quiz-results', {
+                    setId: item.id, set: null, deployment: null, results: null,
+                    usages: [], resultsDeploymentId: null
+                });
             });
             actions.appendChild(resultButton);
         }
@@ -845,9 +844,71 @@
     /* ------------------------------------------------------------ 결과 */
 
     function loadResults() {
-        if (!state.deployment) { go('quiz-list'); return; }
         stopTimers();
-        api('/api/user/quiz-deployments/' + state.deployment.id + '/results').then(function (data) {
+        var setId = state.setId || (state.set && state.set.id)
+            || (state.results && state.results.set_id) || null;
+        if (!setId) { go('quiz-list'); return; }
+        state.setId = setId;
+        var wantedId = state.resultsDeploymentId || (state.deployment && state.deployment.id) || null;
+        api('/api/user/quizzes/' + setId + '/deployments').then(function (data) {
+            var items = data.items || [];
+            if (!items.length) {
+                notify('아직 배포한 결과가 없습니다.');
+                go('quiz-list');
+                return;
+            }
+            state.usages = items;
+            var chosen = pickDeployment(items, wantedId);
+            renderDeploymentPicker(items, chosen.id);
+            showDeployment(chosen);
+        }).catch(function (error) {
+            notify(error.message);
+            go('quiz-list');
+        });
+    }
+
+    /* 지난 배포 중 처음 보여 줄 것을 고른다.
+       응답이 있는 가장 최근 배포 → 가장 최근 수업 배포 → 가장 최근 배포 순서다. */
+    function pickDeployment(items, wantedId) {
+        var found = null;
+        if (wantedId) {
+            items.forEach(function (item) { if (item.id === wantedId) found = item; });
+        }
+        if (found) return found;
+        var answered = items.filter(function (item) { return item.attempts > 0; });
+        if (answered.length) return answered[0];
+        var classItems = items.filter(function (item) { return item.class_id > 0; });
+        return classItems.length ? classItems[0] : items[0];
+    }
+
+    function deploymentLabel(item) {
+        var where = item.class_id > 0 ? (item.class_name || '수업') : '테스트 풀기';
+        return formatDateTime(item.created_at) + ' · ' + where + ' · 제출 ' + (item.attempts || 0) + '건';
+    }
+
+    function renderDeploymentPicker(items, selectedId) {
+        var wrap = el('quiz-results-pick-wrap');
+        var select = el('quiz-results-deployment');
+        if (!wrap || !select) return;
+        select.innerHTML = '';
+        items.forEach(function (item) {
+            var option = make('option', null, deploymentLabel(item));
+            option.value = String(item.id);
+            select.appendChild(option);
+        });
+        select.value = String(selectedId);
+        wrap.classList.toggle('hidden', items.length < 2);
+    }
+
+    function showDeployment(item) {
+        if (!item || !item.id) return;
+        state.resultsDeploymentId = item.id;
+        state.deployment = { id: item.id, class_name: item.class_name || '' };
+        loadDeploymentResults(item.id);
+    }
+
+    function loadDeploymentResults(deploymentId) {
+        api('/api/user/quiz-deployments/' + deploymentId + '/results').then(function (data) {
             state.results = data;
             el('quiz-results-title').textContent = data.set_title || '문제지 결과';
             el('quiz-results-sub').textContent = (data.class_name || '') + ' · '
@@ -890,6 +951,11 @@
                 tr.appendChild(actionCell);
                 body.appendChild(tr);
             });
+            if (!(data.students || []).length) {
+                body.innerHTML = '<tr><td colspan="6" class="quiz-empty">이 배포에는 응답 기록이 없습니다.'
+                    + (state.usages.length > 1 ? ' 위의 <b>배포 이력</b>에서 다른 때를 골라 보세요.' : '')
+                    + '</td></tr>';
+            }
 
             var stats = el('quiz-question-stats');
             stats.innerHTML = '';
@@ -1224,6 +1290,13 @@
 
         el('quiz-results-back').addEventListener('click', function () { go('quiz-list'); });
         el('btn-quiz-results-csv').addEventListener('click', saveCsv);
+        var resultsDeployment = el('quiz-results-deployment');
+        if (resultsDeployment) resultsDeployment.addEventListener('change', function () {
+            var chosenId = Number(resultsDeployment.value);
+            if (!chosenId) return;
+            var picked = (state.usages || []).filter(function (item) { return item.id === chosenId; })[0];
+            showDeployment(picked || { id: chosenId, class_name: '' });
+        });
         var closeAttempt = el('quiz-attempt-close');
         if (closeAttempt) closeAttempt.addEventListener('click', function () {
             var dialog = el('quiz-attempt-dialog');

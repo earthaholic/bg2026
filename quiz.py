@@ -573,6 +573,44 @@ def get_quiz(set_id: int, current_user: Dict[str, Any] = Depends(get_current_use
         conn.close()
 
 
+@router.get('/quizzes/{set_id}/deployments')
+def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """문제지를 배포한 이력을 최근 순으로 돌려준다.
+
+    결과 화면이 지난 배포를 골라 볼 수 있도록 배포 하나하나를 응답 건수와 함께 준다.
+    """
+    conn = get_db_connection()
+    try:
+        _require_set(conn, set_id)
+        rows = conn.execute(
+            '''SELECT d.*, (SELECT COUNT(*) FROM QuizAttempts a WHERE a.DeploymentId = d.id) AS Attempts
+               FROM QuizDeployments d WHERE d.SetId = ? ORDER BY d.id DESC LIMIT 200''',
+            (set_id,),
+        ).fetchall()
+        items = []
+        for item in rows:
+            class_row = _class_row(conn, item['ClassId'])
+            if class_row and not _can_use_class(current_user, class_row):
+                continue
+            if not class_row and current_user.get('role') not in ('admin', 'subadmin', 'manager'):
+                # 테스트 풀기는 만든 선생님만 본다.
+                if (item['TeacherUsername'] or '') != current_user.get('username'):
+                    continue
+            items.append({
+                'id': item['id'],
+                'set_id': item['SetId'],
+                'class_id': item['ClassId'],
+                'class_name': item['ClassName'],
+                'status': _deployment_status(item),
+                'created_at': item['CreatedAt'],
+                'closes_at': item['ClosesAt'],
+                'attempts': item['Attempts'],
+            })
+        return {'set_id': set_id, 'items': items}
+    finally:
+        conn.close()
+
+
 @router.put('/quizzes/{set_id}')
 def update_quiz(set_id: int, payload: SetUpdate, current_user: Dict[str, Any] = Depends(get_current_staff)):
     conn = get_db_connection()

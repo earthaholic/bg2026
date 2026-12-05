@@ -135,6 +135,14 @@
 .quiz-qstat-track i { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
 .quiz-qstat-track i.low { background: var(--warning); }
 .quiz-qstat-track i.none { background: rgba(148, 163, 184, .35); }
+.quiz-results-pick { display: flex; align-items: center; gap: .4rem; flex: none; }
+.quiz-results-pick span { font-size: .72rem; color: var(--text-dim); white-space: nowrap; }
+.quiz-results-select { width: auto; max-width: 320px; min-width: 210px; font-size: .78rem; padding: .35rem .5rem; }
+#view-quiz-results .quiz-editor-head { flex-wrap: wrap; }
+@media (max-width: 700px) {
+    .quiz-results-pick { width: 100%; }
+    .quiz-results-select { flex: 1; min-width: 0; max-width: none; }
+}
 .quiz-qstat-value { width: 34px; text-align: right; }
 .quiz-status { font-size: .66rem; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-color); color: var(--text-muted); white-space: nowrap; }
 .quiz-status.done { color: #34d399; background: rgba(16, 185, 129, .12); border-color: rgba(16, 185, 129, .3); }
