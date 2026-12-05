@@ -425,6 +425,12 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 일반 선생님에게는 본인 수업 배포와 본인이 시작한 테스트 풀기만 보인다. 관리 선생님 이상은(admin/subadmin/manager) 모든 선생님의 배포 결과를 본다. 배포 이력과 결과 머리말에는 담당 선생님 이름(`_app_users.name`, 없으면 아이디)이 함께 나온다. 결과 조회 API의 기존 권한 검사는 그대로다.
 - 검증: `tests/test_quiz_results_history.py`, `node --test tests/test_quiz_results_history_ui.js`.
 
+## 문제지 수정 권한
+- 문제지 만들기·수정(이름·레벨·도서·문항)·복제·삭제·배포는 `get_current_staff`(사이트 관리자·부관리자·관리 선생님)가 할 수 있다. 일반 선생님은 조회와 본인 수업 배포·결과만 본다.
+- 목록의 `새 문제지`·`AI에게 맡기기`와 행의 `편집` 버튼은 역할을 확인한 뒤 그린다(`loadRole()` → `drawView()`). 역할 응답이 늦게 오면 버튼 없이 목록이 그려지므로, 역할을 기다렸다가 그린다.
+- 권한이 없을 때의 안내는 `이 작업은 사이트 관리자·부관리자·관리 선생님만 할 수 있습니다.`로 둔다.
+- 검증: `tests/test_quiz.py`(`test_staff_guard_allows_subadmin`), `node --test tests/test_quiz_results_history_ui.js`.
+
 ## 정산 종합 조회의 표시 대상
 - `/api/user/payroll/summary`는 선생님 행에서 선택 목록 숨김 계정(`hidden_from_teacher_options=1`)과 정산 제외 계정(`excluded_from_payroll=1`)을 빼고, 월 합계·연간 합계도 그 금액을 넣지 않는다. 화면은 `omitted_count`·`omitted_total`로 `숨김·정산 제외 선생님 N명은 표시하지 않습니다 (금액 합계 제외)`를 안내해 조용히 사라지지 않게 한다.
 - 표 머리글의 월 이름 옆 복사 버튼은 그 달 금액만 `이름 금액` 형식으로 한 줄씩 복사한다(문자로 보내는 형식). 화면에 보이는 이름 순서를 그대로 쓰고, 그 달 기록이 없는 선생님은 빼며 머리말·합계 줄은 넣지 않는다.

@@ -64,6 +64,6 @@ def get_current_staff(current_user: Dict[str, Any] = Depends(get_current_user)) 
     if current_user.get("role") not in ("admin", "subadmin", "manager"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="이 작업을 수행할 권한이 없습니다. (관리 선생님 이상 전용)"
+            detail="이 작업은 사이트 관리자·부관리자·관리 선생님만 할 수 있습니다."
         )
     return current_user

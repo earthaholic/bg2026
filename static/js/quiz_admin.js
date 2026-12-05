@@ -1321,22 +1321,30 @@
         });
     }
 
-    function open(view) {
-        if (!el('view-' + view)) return;
-        if (view !== 'quiz-live') stopTimers();
-        if (!state.role) {
-            api('/api/auth/me').then(function (me) {
-                state.role = me.role || '';
-                document.querySelectorAll('#view-quiz-list .staff-only').forEach(function (node) {
-                    node.classList.toggle('hidden', !isStaff());
-                });
-            }).catch(function () {});
-        }
+    /* 역할을 먼저 확인해야 편집·삭제 버튼을 올바르게 그린다.
+       역할 응답이 늦으면 목록이 버튼 없이 그려지므로 뷰를 그리기 전에 기다린다. */
+    function loadRole() {
+        if (state.role) return Promise.resolve();
+        return api('/api/auth/me').then(function (me) {
+            state.role = me.role || '';
+            document.querySelectorAll('#view-quiz-list .staff-only').forEach(function (node) {
+                node.classList.toggle('hidden', !isStaff());
+            });
+        }).catch(function () {});
+    }
+
+    function drawView(view) {
         if (view === 'quiz-list') renderList();
         else if (view === 'quiz-editor') loadEditor();
         else if (view === 'quiz-deploy') loadDeploy();
         else if (view === 'quiz-live') loadLive();
         else if (view === 'quiz-results') loadResults();
+    }
+
+    function open(view) {
+        if (!el('view-' + view)) return;
+        if (view !== 'quiz-live') stopTimers();
+        loadRole().then(function () { drawView(view); });
     }
 
     if (document.readyState === 'loading') {

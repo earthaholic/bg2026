@@ -1,6 +1,8 @@
 """문제지 라우터와 자동 채점 규칙을 확인한다."""
 import unittest
 
+from fastapi import HTTPException
+
 import main
 import quiz
 from auth import get_current_staff
@@ -40,6 +42,15 @@ class QuizRouteTests(unittest.TestCase):
         for route in quiz.public_router.routes:
             dependencies = [dep.call for dep in route.dependant.dependencies]
             self.assertNotIn(get_current_staff, dependencies)
+
+    def test_staff_guard_allows_subadmin(self):
+        """부관리자도 문제지 수정·배포 API를 쓸 수 있어야 한다."""
+        from auth import get_current_staff
+        subadmin = {'username': 'sub', 'role': 'subadmin'}
+        self.assertEqual(get_current_staff(current_user=subadmin), subadmin)
+        with self.assertRaises(HTTPException) as caught:
+            get_current_staff(current_user={'username': 'tea', 'role': 'teacher'})
+        self.assertEqual(caught.exception.status_code, 403)
 
     def test_write_routes_require_staff(self):
         write_paths = {

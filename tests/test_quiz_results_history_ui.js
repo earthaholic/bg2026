@@ -47,6 +47,18 @@ test('관리 선생님 이상은 배포 이력에서 담당 선생님까지 본�
     assert.match(admin, /\+ \(owner \? ' · ' \+ owner : ''\)/);
 });
 
+test('목록의 편집 버튼은 staff(관리자·부관리자·관리 선생님)에게 보인다', () => {
+    assert.match(admin, /return \['admin', 'subadmin', 'manager'\]\.indexOf\(state\.role\) !== -1;/);
+    const start = admin.indexOf("var edit = make('button', 'btn btn-sm btn-outline', '편집');");
+    const block = admin.slice(start - 200, start + 400);
+    assert.match(block, /if \(isStaff\(\)\) \{/);
+});
+
+test('역할 정보를 기다린 뒤 목록을 그린다', () => {
+    assert.match(admin, /function loadRole\(\) \{/);
+    assert.match(admin, /loadRole\(\)\.then\(function \(\) \{ drawView\(view\); \}\);/);
+});
+
 test('응답이 없는 배포는 안내 문구를 보여 준다', () => {
     assert.match(admin, /이 배포에는 응답 기록이 없습니다\./);
     assert.match(css, /\.quiz-results-pick\s*\{[^}]*display:\s*flex/);
