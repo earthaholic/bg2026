@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261205-quiz15">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261206-quiz16">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2388,7 +2388,7 @@
                         </div>
                         <div class="results-bar">
                             <span id="quiz-total-count" class="badge badge-info">총 0개</span>
-                            <span class="text-muted">사용 횟수는 그 문제지로 낸 수업 수입니다.</span>
+                            <span class="text-muted">학생에게 낸 횟수입니다.</span>
                         </div>
                         <div class="card table-card">
                             <div class="table-responsive">
@@ -2504,20 +2504,23 @@
                 <section id="view-quiz-deploy" class="workspace-view quiz-deploy-view">
                     <div class="quiz-editor-head">
                         <button type="button" id="quiz-deploy-back" class="btn btn-sm btn-outline"><i class="fa-solid fa-arrow-left"></i> 뒤로</button>
-                        <div class="quiz-deploy-title"><b id="quiz-deploy-set-title">문제지</b><span>어느 수업에 낼까요?</span></div>
+                        <div class="quiz-deploy-title"><b id="quiz-deploy-set-title">문제지</b><span>누구에게 낼까요?</span></div>
                     </div>
                     <div class="quiz-deploy-body">
                         <div class="card quiz-class-card">
-                            <div class="quiz-card-head"><b>수업 선택</b><span>오늘 수업을 먼저 보여 드려요</span></div>
-                            <input type="search" id="quiz-class-search" class="form-control quiz-class-search" placeholder="반 이름 · 선생님으로 검색">
-                            <div id="quiz-class-list" class="quiz-class-list"></div>
+                            <div class="quiz-card-head"><b>학생 선택</b><span>반을 누르면 그 반 학생이 한 번에 담깁니다</span></div>
+                            <div id="quiz-deploy-classes" class="quiz-deploy-classes"></div>
+                            <input type="search" id="quiz-student-search" class="form-control quiz-class-search" placeholder="학생 이름 · 학년으로 찾기">
+                            <div id="quiz-student-list" class="quiz-student-list"></div>
                         </div>
                         <div class="quiz-deploy-side">
                             <div class="card quiz-side-card">
                                 <div class="quiz-label-line">낼 문제지</div>
                                 <div class="quiz-summary-box" id="quiz-deploy-summary"></div>
-                                <div class="quiz-label-line">선택한 수업</div>
-                                <div class="quiz-summary-box quiz-summary-picked" id="quiz-deploy-class">수업을 골라 주세요</div>
+                                <div class="quiz-label-line">선택한 학생 <span id="quiz-deploy-count" class="quiz-picked-count">0명</span></div>
+                                <div id="quiz-deploy-picked-list" class="quiz-picked-list"></div>
+                                <div class="quiz-summary-box quiz-summary-picked" id="quiz-deploy-picked">학생을 골라 주세요</div>
+                                <button type="button" id="btn-quiz-clear-picked" class="btn btn-sm btn-outline quiz-clear-btn">선택 비우기</button>
                                 <label class="quiz-label" for="quiz-deploy-minutes">닫는 때</label>
                                 <select id="quiz-deploy-minutes" class="form-control">
                                     <option value="10">10분 뒤</option>
@@ -2526,9 +2529,9 @@
                                     <option value="30">30분 뒤</option>
                                 </select>
                                 <button type="button" id="btn-quiz-start-deploy" class="btn btn-primary quiz-start-btn">시작하고 QR 띄우기</button>
-                                <p class="quiz-foot-note">학생은 로그인 없이 QR로 들어와 이름을 고릅니다. 시간이 지나면 링크가 자동으로 닫힙니다.</p>
+                                <p class="quiz-foot-note">학생은 로그인 없이 QR로 들어와 자기 이름을 고릅니다. 링크는 고른 학생 이름만 보입니다. 시간이 지나면 자동으로 닫힙니다.</p>
                                 <div class="quiz-open-box">
-                                    <button type="button" id="btn-quiz-start-open" class="btn btn-outline quiz-open-btn"><i class="fa-solid fa-user-secret"></i> 수업 없이 익명으로 받기</button>
+                                    <button type="button" id="btn-quiz-start-open" class="btn btn-outline quiz-open-btn"><i class="fa-solid fa-user-secret"></i> 명단 없이 익명으로 받기</button>
                                     <p class="quiz-foot-note">명단에 없는 사람에게 주는 링크입니다. 이름과 시험 일자만 적고 들어오며 결과는 익명 시험 기록에 계속 남습니다.</p>
                                 </div>
                             </div>
@@ -3355,7 +3358,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261205-quiz15"></script>
+    <script src="/static/js/quiz_admin.js?v=20261206-quiz16"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

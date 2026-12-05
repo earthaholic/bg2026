@@ -12,6 +12,8 @@
         draft: null,
         classes: [],
         classId: null,
+        students: [],
+        picked: [],
         deployment: null,
         pollTimer: null,
         tickTimer: null,
@@ -148,7 +150,9 @@
         var actions = make('td', 'quiz-row-actions');
         var use = make('button', 'btn btn-sm btn-primary', '사용하기');
         use.type = 'button';
-        use.addEventListener('click', function () { go('quiz-deploy', { setId: item.id, classId: null }); });
+        use.addEventListener('click', function () {
+            go('quiz-deploy', { setId: item.id, classId: null, picked: [] });
+        });
         actions.appendChild(use);
         if (item.use_count || item.deployment_count) {
             var resultButton = make('button', 'btn btn-sm btn-outline', '결과');
@@ -707,73 +711,172 @@
         if (!state.setId) { go('quiz-list'); return; }
         Promise.all([
             api('/api/user/quizzes/' + state.setId),
-            api('/api/user/quizzes/' + state.setId + '/classes')
+            api('/api/user/quizzes/' + state.setId + '/classes'),
+            api('/api/user/quizzes/' + state.setId + '/students')
         ]).then(function (result) {
             state.set = result[0];
             state.classes = result[1].items || [];
+            state.students = result[2].items || [];
+            if (!Array.isArray(state.picked)) state.picked = [];
             el('quiz-deploy-set-title').textContent = state.set.title;
             var summary = el('quiz-deploy-summary');
             summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
                 + '문항 ' + (state.set.questions || []).length + '개 · 만점 ' + (state.set.max_score || 0) + '점';
-            if (!state.classId) {
-                var today = state.classes.filter(function (item) { return item.is_today; })[0];
-                state.classId = (today || state.classes[0] || {}).id || null;
-            }
-            renderClassList();
+            // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
+            var preset = state.classId;
+            state.classId = null;
+            renderDeployClasses();
+            renderDeployStudents();
+            renderPickedStudents();
+            if (preset) addClassStudents(preset);
         }).catch(function (error) { notify(error.message); });
     }
 
-    function renderClassList() {
-        var list = el('quiz-class-list');
-        var query = ((el('quiz-class-search') || {}).value || '').trim();
-        list.innerHTML = '';
-        var filtered = state.classes.filter(function (item) {
-            return !query || item.name.indexOf(query) !== -1 || (item.teacher || '').indexOf(query) !== -1;
-        });
-        if (!filtered.length) {
-            list.appendChild(make('div', 'quiz-empty', '낼 수 있는 수업이 없습니다.'));
+    /* 배포 대상은 학생이다. 반은 학생을 고르는 방법 중 하나로, 반을 누르면 그 반 학생이 모두 담긴다. */
+    function renderDeployClasses() {
+        var box = el('quiz-deploy-classes');
+        if (!box) return;
+        box.innerHTML = '';
+        if (!state.classes.length) {
+            box.appendChild(make('span', 'quiz-deploy-classes-empty', '배정된 반이 없습니다. 학생을 직접 찾아 골라 주세요.'));
             return;
         }
-        filtered.forEach(function (item) {
-            var row = make('button', 'quiz-class-item' + (item.id === state.classId ? ' active' : ''));
+        state.classes.forEach(function (item) {
+            var button = make('button', 'quiz-class-chip' + (item.is_today ? ' today' : ''));
+            button.type = 'button';
+            button.title = (item.teacher || '') + ' · 이 반 학생 모두 담기';
+            button.appendChild(make('b', null, item.name));
+            button.appendChild(make('i', null, (item.day_name ? item.day_name + ' ' : '')
+                + (item.start_time || '') + ' · ' + item.student_count + '명'));
+            button.addEventListener('click', function () {
+                button.disabled = true;
+                addClassStudents(item.id).then(function () { button.disabled = false; });
+            });
+            box.appendChild(button);
+        });
+    }
+
+    function addClassStudents(classId) {
+        return api('/api/user/quizzes/' + state.setId + '/students?class_id=' + encodeURIComponent(classId))
+            .then(function (data) {
+                var items = data.items || [];
+                mergeStudents(items);
+                items.forEach(function (item) { pickStudent(item.row_id, true); });
+                renderDeployStudents();
+                renderPickedStudents();
+                notify(items.length ? items.length + '명을 담았습니다.' : '이 반에 담을 학생이 없습니다.');
+            }).catch(function (error) { notify(error.message); });
+    }
+
+    function mergeStudents(items) {
+        var byId = {};
+        (state.students || []).forEach(function (item) { byId[item.row_id] = item; });
+        items.forEach(function (item) { byId[item.row_id] = item; });
+        state.students = Object.keys(byId).map(function (key) { return byId[key]; });
+        state.students.sort(function (left, right) {
+            return String(left.name || '').localeCompare(String(right.name || ''), 'ko');
+        });
+    }
+
+    function pickedIds() {
+        return (state.picked || []).map(function (item) { return item.row_id; });
+    }
+
+    function pickStudent(rowId, on) {
+        var picked = (state.picked || []).filter(function (item) { return item.row_id !== rowId; });
+        if (on) {
+            var found = (state.students || []).filter(function (item) { return item.row_id === rowId; })[0];
+            if (found) picked.push(found);
+        }
+        state.picked = picked;
+    }
+
+    function renderDeployStudents() {
+        var list = el('quiz-student-list');
+        if (!list) return;
+        var query = ((el('quiz-student-search') || {}).value || '').trim();
+        var picked = pickedIds();
+        var items = (state.students || []).filter(function (item) {
+            if (!query) return true;
+            var classes = (item.class_names || []).join(' ');
+            return (item.name || '').indexOf(query) !== -1 || (item.grade || '').indexOf(query) !== -1
+                || classes.indexOf(query) !== -1;
+        });
+        list.innerHTML = '';
+        if (!items.length) {
+            list.appendChild(make('div', 'quiz-empty', query ? '찾는 학생이 없습니다.' : '학생이 없습니다.'));
+            return;
+        }
+        items.forEach(function (item) {
+            var row = make('button', 'quiz-student-item' + (picked.indexOf(item.row_id) !== -1 ? ' on' : ''));
             row.type = 'button';
-            row.appendChild(make('span', 'quiz-radio'));
-            var text = make('span', 'quiz-class-text');
-            text.appendChild(make('b', null, item.name));
-            text.appendChild(make('i', null, (item.teacher || '') + ' · ' + (item.day_name || '') + ' ' + (item.start_time || '') + ' · ' + item.student_count + '명'));
+            row.setAttribute('aria-pressed', picked.indexOf(item.row_id) !== -1 ? 'true' : 'false');
+            row.appendChild(make('span', 'quiz-student-check'));
+            var text = make('span', 'quiz-student-text');
+            text.appendChild(make('b', null, item.name || '이름 없음'));
+            text.appendChild(make('i', null,
+                [item.grade, (item.class_names || []).join('·')].filter(Boolean).join(' · ') || '반 없음'));
             row.appendChild(text);
-            var meta = make('span', 'quiz-class-meta');
-            if (item.is_today) meta.appendChild(make('em', null, '오늘'));
-            meta.appendChild(make('small', null, item.use_count ? '이 문제지 ' + item.use_count + '번째' : '처음'));
-            row.appendChild(meta);
+            if (item.is_class_ended) row.appendChild(make('em', 'quiz-student-badge', '수업 종료'));
+            else if (item.is_paused) row.appendChild(make('em', 'quiz-student-badge paused', '휴강'));
             row.addEventListener('click', function () {
-                state.classId = item.id;
-                renderClassList();
-                renderDeployClass();
+                pickStudent(item.row_id, picked.indexOf(item.row_id) === -1);
+                renderDeployStudents();
+                renderPickedStudents();
             });
             list.appendChild(row);
         });
-        renderDeployClass();
     }
 
-    function renderDeployClass() {
-        var picked = state.classes.filter(function (item) { return item.id === state.classId; })[0];
-        var box = el('quiz-deploy-class');
-        if (!picked) {
-            box.textContent = '수업을 골라 주세요';
-            return;
+    function renderPickedStudents() {
+        var picked = state.picked || [];
+        var count = el('quiz-deploy-count');
+        if (count) count.textContent = picked.length + '명';
+        var list = el('quiz-deploy-picked-list');
+        if (list) {
+            list.innerHTML = '';
+            picked.forEach(function (item) {
+                var chip = make('span', 'quiz-picked-chip');
+                chip.appendChild(make('b', null, item.name || '이름 없음'));
+                var remove = make('button', 'quiz-picked-remove', '×');
+                remove.type = 'button';
+                remove.setAttribute('aria-label', (item.name || '학생') + ' 빼기');
+                remove.addEventListener('click', function () {
+                    pickStudent(item.row_id, false);
+                    renderDeployStudents();
+                    renderPickedStudents();
+                });
+                chip.appendChild(remove);
+                list.appendChild(chip);
+            });
         }
-        box.textContent = picked.name + ' · ' + picked.student_count + '명 · '
-            + (picked.day_name || '') + ' ' + (picked.start_time || '');
-        box.classList.add('active');
+        var box = el('quiz-deploy-picked');
+        if (box) {
+            box.textContent = picked.length
+                ? (picked.length === 1 ? picked[0].name : picked.length + '명의 학생')
+                : '학생을 골라 주세요';
+            box.classList.toggle('active', !!picked.length);
+        }
+        var start = el('btn-quiz-start-deploy');
+        if (start) start.disabled = !picked.length;
+    }
+
+    function searchDeployStudents(query) {
+        var url = '/api/user/quizzes/' + state.setId + '/students';
+        if (query && query.trim()) url += '?q=' + encodeURIComponent(query.trim());
+        api(url).then(function (data) {
+            mergeStudents(data.items || []);
+            renderDeployStudents();
+        }).catch(function (error) { notify(error.message); });
     }
 
     function startDeploy() {
-        if (!state.classId) { notify('수업을 골라 주세요.'); return; }
+        var ids = pickedIds();
+        if (!ids.length) { notify('문제지를 낼 학생을 골라 주세요.'); return; }
         var minutes = Number((el('quiz-deploy-minutes') || {}).value || 20);
         api('/api/user/quizzes/' + state.setId + '/deploy', {
             method: 'POST',
-            body: JSON.stringify({ class_id: state.classId, minutes: minutes })
+            body: JSON.stringify({ student_ids: ids, minutes: minutes })
         }).then(function (deployment) {
             state.deployment = deployment;
             go('quiz-live');
@@ -802,7 +905,9 @@
         var isOpen = deployment.mode === 'open';
         el('quiz-live-title').textContent = isOpen
             ? '익명 응시 링크'
-            : (deployment.class_name || '') + ' · 수업 마무리';
+            : deployment.mode === 'students'
+                ? (deployment.class_name || '고른 학생') + ' · 응시 링크'
+                : (deployment.class_name || '') + ' · 수업 마무리';
         el('quiz-live-sub').textContent = (state.set ? state.set.title : '') || '';
         el('quiz-live-url').textContent = deployment.url.replace(/^https?:\/\//, '');
         var qr = el('quiz-qr');
@@ -914,7 +1019,9 @@
 
     function deploymentLabel(item) {
         var where = item.mode === 'open' ? '익명 응시'
-            : (item.class_id > 0 ? (item.class_name || '수업') : '테스트 풀기');
+            : item.mode === 'students' ? (item.class_name || '학생 선택')
+            : item.mode === 'preview' ? '테스트 풀기'
+            : (item.class_name || '수업');
         var who = isStaff() ? deploymentTeacher(item) : '';
         var version = item.version_no ? ' · ' + item.version_no + '차 버전' : '';
         return shortDateTime(item.created_at) + (who ? ' · ' + who : '') + ' · ' + where + version
@@ -1644,7 +1751,22 @@
         if (previewButton) previewButton.addEventListener('click', startPreview);
 
         el('quiz-deploy-back').addEventListener('click', function () { go('quiz-list'); });
-        el('quiz-class-search').addEventListener('input', renderClassList);
+        var studentSearch = el('quiz-student-search');
+        if (studentSearch) {
+            var studentSearchTimer = null;
+            studentSearch.addEventListener('input', function () {
+                if (studentSearchTimer) clearTimeout(studentSearchTimer);
+                var query = studentSearch.value;
+                renderDeployStudents();
+                studentSearchTimer = setTimeout(function () { searchDeployStudents(query); }, 350);
+            });
+        }
+        var clearPicked = el('btn-quiz-clear-picked');
+        if (clearPicked) clearPicked.addEventListener('click', function () {
+            state.picked = [];
+            renderDeployStudents();
+            renderPickedStudents();
+        });
         el('btn-quiz-start-deploy').addEventListener('click', startDeploy);
         var openButton = el('btn-quiz-start-open');
         if (openButton) openButton.addEventListener('click', startOpenDeploy);

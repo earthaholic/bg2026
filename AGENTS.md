@@ -459,3 +459,12 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - `GET /api/user/quizzes/{set_id}/versions`가 버전 목록(문항 수·만점·배포 횟수·최근 여부)과 `changed_since_latest`를 준다. 편집 헤더의 `버전 N` 버튼이 이 목록을 열고, 결과 화면은 `이 결과는 낼 때의 N차 버전(M문항) 기준입니다`와 지금 문항과의 차이를 안내한다.
 - 문제지 삭제(`force`)는 남은 버전도 함께 지운다. `_set_row()`의 `deployment_count`는 익명 응시·테스트까지 합친 배포 수이며, 목록의 `결과` 버튼은 `use_count`가 0이어도 `deployment_count`가 있으면 보인다.
 - 검증: `tests/test_quiz_versions.py`, `node --test tests/test_quiz_versions_ui.js`.
+
+## 학생을 골라 배포
+- 배포 대상은 반이 아니라 **학생**이다. 반은 학생을 고르는 한 가지 방법이며, 학생 선택 화면(`#view-quiz-deploy`)에서 반을 누르면 그 반 학생이 선택에 담긴다. 여러 반 학생을 섞어 한 링크로 낼 수 있다.
+- `POST /api/user/quizzes/{set_id}/deploy`는 `{student_ids:[...], minutes}`를 받는다(1~`MAX_DEPLOY_STUDENTS`=200명, 중복 불가). 예전처럼 `class_id`만 보내면 그 수업 학생 전원에게 내는 옛 경로가 그대로 동작한다(이때 `Mode='class'`, 학생 선택은 `Mode='students'`).
+- 고른 학생은 `QuizDeploymentStudents`(DeploymentId, StudentRowId, StudentName)에 그대로 남는다. `_deployment_students()`가 이 명단을 우선 쓰고, 명단이 없는 옛 배포는 수업 명단(`ClassStudents`)을 쓴다. 그래서 배포 뒤 반 배정이 바뀌어도 그 링크의 명단·결과는 그대로다.
+- 열람·종료 권한(`_can_use_deployment`): staff는 전체, 일반 선생님은 본인이 만든 학생 선택 배포만. 학생 선택 배포에 담을 수 있는 학생도 `_can_use_students()`로 다시 검증해 본인 수업 학생만 허용한다.
+- 학생 고르기 목록은 `GET /api/user/quizzes/{set_id}/students`(`q`, `class_id`, `include_ended`, 최대 300명)가 이름·학년·반 이름·수업 종료·휴강 여부와 함께 준다. 일반 선생님은 본인 수업 학생만 나온다.
+- 배포 이름(`ClassName`)은 한 명이면 그 학생 이름, 여러 명이면 `학생 N명`이다. 결과 이력·교실 화면·결과 머리말이 이 이름을 쓴다. 목록의 `사용 N회`는 수업·학생 선택 배포 수를 세고, `deployment_count`는 익명 응시·테스트까지 합친 수다.
+- 검증: `tests/test_quiz_deploy_students.py`, `node --test tests/test_quiz_deploy_students_ui.js`.

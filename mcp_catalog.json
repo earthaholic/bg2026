@@ -569,6 +569,47 @@
     "encoding": "none"
   },
   {
+    "name": "read_list_students_for_deploy",
+    "method": "GET",
+    "path": "/api/user/quizzes/{set_id}/students",
+    "description": "조회 전용: /api/user/quizzes/{set_id}/students. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 문제지를 낼 학생을 고를 수 있게 학생 목록을 준다.\n\n반은 학생을 고르는 한 가지 방법이므로 각 학생의 반 이름을 함께 준다.\n일반 선생님은 본인 수업 학생만 볼 수 있다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "set_id": {
+          "type": "integer",
+          "title": "Set Id"
+        },
+        "q": {
+          "type": "string",
+          "default": "",
+          "title": "Q"
+        },
+        "class_id": {
+          "type": "integer",
+          "default": 0,
+          "title": "Class Id"
+        },
+        "include_ended": {
+          "type": "boolean",
+          "default": false,
+          "title": "Include Ended"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "set_id"
+      ]
+    },
+    "locations": {
+      "set_id": "path",
+      "q": "query",
+      "class_id": "query",
+      "include_ended": "query"
+    },
+    "encoding": "none"
+  },
+  {
     "name": "read_deployment_status",
     "method": "GET",
     "path": "/api/user/quiz-deployments/{deployment_id}",

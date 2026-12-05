@@ -35,6 +35,7 @@ RETIRED_TYPES = ('short', 'essay')
 STAFF_ROLES = ('admin', 'subadmin', 'manager')
 MAX_QUESTIONS = 60
 MAX_LINK_ATTEMPTS = 50
+MAX_DEPLOY_STUDENTS = 200
 LINK_CONFIRMATION = '익명 시험 기록 연결'
 UNLINK_CONFIRMATION = '익명 시험 기록 연결 해제'
 MAX_ANSWER_LENGTH = 2000
@@ -123,6 +124,15 @@ def init_quiz_tables(connection=None):
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_versions_set
           ON QuizVersions(SetId, VersionNo);
+        CREATE TABLE IF NOT EXISTS QuizDeploymentStudents (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          DeploymentId INTEGER NOT NULL,
+          StudentRowId INTEGER NOT NULL,
+          StudentName TEXT NOT NULL DEFAULT '',
+          AddedAt TEXT NOT NULL DEFAULT ''
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_deployment_students
+          ON QuizDeploymentStudents(DeploymentId, StudentRowId);
         ''')
         # 배포 종류(class·preview·open)와 결과가 가리키는 문제 버전을 남긴다.
         for column, definition in (
@@ -381,10 +391,10 @@ def _set_row(conn, row) -> Dict[str, Any]:
     question_count = conn.execute(
         'SELECT COUNT(*) FROM QuizQuestions WHERE SetId = ?', (row['id'],)
     ).fetchone()[0]
-    # 수업에 낸 횟수와, 익명 응시·테스트까지 합친 배포 수를 함께 센다.
+    # 학생에게 낸 횟수(수업·학생 선택)와, 익명 응시·테스트까지 합친 배포 수를 함께 센다.
     counts = conn.execute(
         'SELECT COUNT(*) AS Total, '
-        'COALESCE(SUM(CASE WHEN ClassId > 0 THEN 1 ELSE 0 END), 0) AS Classes '
+        "COALESCE(SUM(CASE WHEN ClassId > 0 OR Mode = 'students' THEN 1 ELSE 0 END), 0) AS Classes "
         'FROM QuizDeployments WHERE SetId = ?', (row['id'],)
     ).fetchone()
     return {
@@ -433,14 +443,90 @@ def _question_rows(conn, set_id: int):
 
 
 def _deployment_mode(row) -> str:
-    """배포 종류: class(수업) · preview(테스트 풀기) · open(익명 응시)."""
+    """배포 종류: class(수업) · students(학생 선택) · preview(테스트 풀기) · open(익명 응시)."""
     try:
         mode = row['Mode'] or ''
     except (IndexError, KeyError):
         mode = ''
-    if mode in ('class', 'preview', 'open'):
+    if mode in ('class', 'students', 'preview', 'open'):
         return mode
     return 'class' if (row['ClassId'] or 0) > 0 else 'preview'
+
+
+def _deployment_students(conn, deployment):
+    """배포에 넣은 학생 명단.
+
+    학생을 골라 낸 배포는 저장한 명단을 쓰고, 수업으로 낸 옛 배포는 그 수업 명단을 쓴다.
+    """
+    try:
+        deployment_id = deployment['id']
+    except (IndexError, KeyError):
+        return []
+    rows = conn.execute(
+        '''SELECT s.rowid AS RowId, s.Name AS Name
+           FROM QuizDeploymentStudents ds
+           JOIN Students s ON s.rowid = ds.StudentRowId
+           WHERE ds.DeploymentId = ?
+           ORDER BY s.Name''',
+        (deployment_id,),
+    ).fetchall()
+    if rows:
+        return rows
+    class_id = deployment['ClassId'] or 0
+    if class_id:
+        return _class_students(conn, class_id)
+    return []
+
+
+def _roster_label(students) -> str:
+    """배포 이름: 한 명이면 그 학생 이름, 여러 명이면 '학생 N명'."""
+    names = [row['Name'] for row in students if row['Name']]
+    if len(names) == 1:
+        return names[0]
+    return '학생 %d명' % len(students)
+
+
+def _resolve_deploy_students(conn, payload_ids) -> List[Any]:
+    """배포할 학생을 확인해 돌려준다. 하나라도 없으면 전부 취소한다."""
+    ids: List[int] = []
+    for value in payload_ids or []:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail='잘못된 학생 번호입니다.')
+        if number <= 0:
+            raise HTTPException(status_code=400, detail='잘못된 학생 번호입니다.')
+        if number in ids:
+            raise HTTPException(status_code=400, detail='같은 학생이 두 번 들어 있습니다.')
+        ids.append(number)
+    if not ids:
+        raise HTTPException(status_code=400, detail='문제지를 낼 학생을 골라 주세요.')
+    if len(ids) > MAX_DEPLOY_STUDENTS:
+        raise HTTPException(status_code=400,
+                            detail='한 번에 %d명까지 낼 수 있습니다.' % MAX_DEPLOY_STUDENTS)
+    rows = conn.execute(
+        'SELECT rowid AS RowId, Id, Name FROM Students WHERE rowid IN (%s) ORDER BY Name'
+        % ','.join('?' * len(ids)), ids,
+    ).fetchall()
+    if len(rows) != len(ids):
+        raise HTTPException(status_code=400, detail='학생을 찾을 수 없습니다. 다시 골라 주세요.')
+    return rows
+
+
+def _can_use_students(conn, user: Dict[str, Any], students) -> bool:
+    """이 학생들에게 문제지를 낼 수 있는지. 일반 선생님은 본인 수업 학생만 된다."""
+    if user.get('role') in STAFF_ROLES:
+        return True
+    for student in students:
+        found = conn.execute(
+            '''SELECT 1 FROM ClassStudents cs
+               JOIN Classes c ON c.Id = cs.ClassId
+               WHERE c.TeacherUsername = ? AND (cs.StudentId = ? OR cs.StudentId = ?) LIMIT 1''',
+            (user.get('username'), student['RowId'], student['Id']),
+        ).fetchone()
+        if not found:
+            return False
+    return True
 
 
 def _deployment_version_id(row) -> int:
@@ -630,8 +716,9 @@ class MoveRequest(BaseModel):
 
 
 class DeployRequest(BaseModel):
-    class_id: int
+    class_id: int = 0
     minutes: int = DEFAULT_MINUTES
+    student_ids: List[int] = Field(default_factory=list)
 
 
 class PublicSubmit(BaseModel):
@@ -880,6 +967,9 @@ def delete_quiz(set_id: int, force: bool = False,
         conn.execute(
             'DELETE FROM QuizAttempts WHERE DeploymentId IN '
             '(SELECT id FROM QuizDeployments WHERE SetId = ?)', (set_id,))
+        conn.execute(
+            'DELETE FROM QuizDeploymentStudents WHERE DeploymentId IN '
+            '(SELECT id FROM QuizDeployments WHERE SetId = ?)', (set_id,))
         for deployment in deployments:
             conn.execute('DELETE FROM QuizDeployments WHERE id = ?', (deployment['id'],))
             write_audit_log('QuizDeployments', deployment['id'], 'DELETE',
@@ -1126,38 +1216,143 @@ def list_classes_for_deploy(set_id: int, current_user: Dict[str, Any] = Depends(
         conn.close()
 
 
+@router.get('/quizzes/{set_id}/students')
+def list_students_for_deploy(
+    set_id: int,
+    q: str = '',
+    class_id: int = 0,
+    include_ended: bool = False,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """문제지를 낼 학생을 고를 수 있게 학생 목록을 준다.
+
+    반은 학생을 고르는 한 가지 방법이므로 각 학생의 반 이름을 함께 준다.
+    일반 선생님은 본인 수업 학생만 볼 수 있다.
+    """
+    conn = get_db_connection()
+    try:
+        _require_set(conn, set_id)
+        clauses = []
+        params: List[Any] = []
+        if not include_ended:
+            clauses.append('COALESCE(s.IsClassEnded, 0) = 0')
+        if q.strip():
+            clauses.append('(s.Name LIKE ? OR s.Grade LIKE ?)')
+            params.extend(['%' + q.strip() + '%'] * 2)
+        if class_id:
+            clauses.append(
+                'EXISTS (SELECT 1 FROM ClassStudents cs WHERE cs.ClassId = ? '
+                'AND (cs.StudentId = s.rowid OR cs.StudentId = s.Id))'
+            )
+            params.append(_as_int(class_id))
+        if current_user.get('role') not in STAFF_ROLES:
+            clauses.append(
+                '''EXISTS (SELECT 1 FROM ClassStudents cs2
+                          JOIN Classes c2 ON c2.Id = cs2.ClassId
+                          WHERE c2.TeacherUsername = ?
+                            AND (cs2.StudentId = s.rowid OR cs2.StudentId = s.Id))'''
+            )
+            params.append(current_user.get('username'))
+        where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+        rows = conn.execute(
+            'SELECT s.rowid AS RowId, s.Id AS Id, s.Name AS Name, s.Grade AS Grade, '
+            'COALESCE(s.IsClassEnded, 0) AS IsClassEnded, COALESCE(s.IsPaused, 0) AS IsPaused '
+            'FROM Students s' + where + ' ORDER BY s.Name, s.rowid LIMIT 300',
+            params,
+        ).fetchall()
+        # 반 연결은 한 번에 읽어 학생별로 나눠 준다(학생 번호가 rowid·Id 둘 다 쓰인다).
+        links: Dict[int, List[Dict[str, Any]]] = {}
+        for link in conn.execute(
+            'SELECT cs.StudentId AS StudentId, c.Id AS Id, c.ClassName AS Name '
+            'FROM ClassStudents cs JOIN Classes c ON c.Id = cs.ClassId '
+            'ORDER BY c.ClassName'
+        ).fetchall():
+            links.setdefault(link['StudentId'], []).append(
+                {'id': link['Id'], 'name': link['Name'] or ''})
+        items = []
+        for row in rows:
+            classes = links.get(row['RowId']) or links.get(row['Id']) or []
+            items.append({
+                'row_id': row['RowId'],
+                'id': row['Id'],
+                'name': row['Name'] or '',
+                'grade': row['Grade'] or '',
+                'class_names': [item['name'] for item in classes if item['name']],
+                'class_ids': [item['id'] for item in classes],
+                'is_class_ended': bool(row['IsClassEnded']),
+                'is_paused': bool(row['IsPaused']),
+            })
+        return {'set_id': set_id, 'items': items, 'total': len(items)}
+    finally:
+        conn.close()
+
+
 @router.post('/quizzes/{set_id}/deploy')
 def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
                 current_user: Dict[str, Any] = Depends(get_current_user)):
+    """고른 학생들에게 문제지를 낸다. 반은 학생을 고르는 한 가지 방법일 뿐이다.
+
+    student_ids 로 학생을 직접 고르고, 예전처럼 class_id 만 보내면 그 수업 학생 전부에게 낸다.
+    """
     conn = get_db_connection()
     try:
         _require_set(conn, set_id)
         questions = _question_rows(conn, set_id)
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
-        class_row = _class_row(conn, payload.class_id)
-        if not class_row:
-            raise HTTPException(status_code=404, detail='수업을 찾을 수 없습니다.')
-        if not _can_use_class(current_user, class_row):
-            raise HTTPException(status_code=403, detail='이 수업에는 문제지를 낼 수 없습니다.')
         minutes = payload.minutes if payload.minutes in (5, 10, 15, 20, 30, 40, 60) else DEFAULT_MINUTES
-        students = _class_students(conn, payload.class_id)
-        if not students:
-            raise HTTPException(status_code=400, detail='학생이 없는 수업에는 낼 수 없습니다.')
+        class_row = _class_row(conn, payload.class_id) if payload.class_id else None
+        if payload.class_id and not class_row:
+            raise HTTPException(status_code=404, detail='수업을 찾을 수 없습니다.')
+
+        roster = []
+        if payload.student_ids:
+            roster = _resolve_deploy_students(conn, payload.student_ids)
+            if class_row and not _can_use_class(current_user, class_row):
+                raise HTTPException(status_code=403, detail='이 수업에는 문제지를 낼 수 없습니다.')
+            if not _can_use_students(conn, current_user, roster):
+                raise HTTPException(status_code=403,
+                                    detail='본인 수업 학생에게만 문제지를 낼 수 있습니다.')
+            mode = 'students'
+            class_id = payload.class_id or 0
+            deploy_name = _roster_label(roster)
+            deploy_teacher = current_user['username']
+        elif class_row is not None:
+            if not _can_use_class(current_user, class_row):
+                raise HTTPException(status_code=403, detail='이 수업에는 문제지를 낼 수 없습니다.')
+            roster = _class_students(conn, payload.class_id)
+            if not roster:
+                raise HTTPException(status_code=400, detail='학생이 없는 수업에는 낼 수 없습니다.')
+            mode = 'class'
+            class_id = payload.class_id
+            deploy_name = class_row['ClassName']
+            deploy_teacher = class_row['TeacherUsername'] or ''
+        else:
+            raise HTTPException(status_code=400, detail='문제지를 낼 학생을 골라 주세요.')
+
         version = ensure_quiz_version(conn, set_id, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
                    Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId)
-               VALUES (?,?,?,?,?,'active',?,?,?,?,'class',?)''',
-            (set_id, payload.class_id, class_row['ClassName'], class_row['TeacherUsername'] or '',
+               VALUES (?,?,?,?,?,'active',?,?,?,?,?,?)''',
+            (set_id, class_id, deploy_name, deploy_teacher,
              token, _iso(opened), _iso(opened + timedelta(minutes=minutes)),
-             current_user['username'], _iso(opened), version['id']),
+             current_user['username'], _iso(opened), mode, version['id']),
         )
         deployment_id = cursor.lastrowid
+        # 고른 학생을 그대로 명단으로 남긴다. 나중에 반 배정이 바뀌어도 이 링크의 명단은 그대로다.
+        for student in roster:
+            conn.execute(
+                '''INSERT OR IGNORE INTO QuizDeploymentStudents
+                       (DeploymentId, StudentRowId, StudentName, AddedAt)
+                   VALUES (?,?,?,?)''',
+                (deployment_id, student['RowId'], student['Name'] or '', _iso(opened)),
+            )
         write_audit_log('QuizDeployments', deployment_id, 'INSERT', None,
-                        {'SetId': set_id, 'ClassId': payload.class_id, 'minutes': minutes,
+                        {'SetId': set_id, 'mode': mode, 'minutes': minutes,
+                         'students': [student['RowId'] for student in roster],
                          'VersionNo': version['version_no']},
                         None, current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
@@ -1165,14 +1360,15 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
         return {
             'id': deployment_id,
             'set_id': set_id,
-            'class_id': payload.class_id,
-            'class_name': class_row['ClassName'],
-            'mode': 'class',
+            'class_id': class_id,
+            'class_name': deploy_name,
+            'mode': mode,
             'token': token,
             'url': base + '/q/' + token,
             'closes_at': _iso(opened + timedelta(minutes=minutes)),
             'minutes': minutes,
-            'student_count': len(students),
+            'student_count': len(roster),
+            'student_ids': [student['RowId'] for student in roster],
             'version_no': version['version_no'],
             'question_count': version['question_count'],
         }
@@ -1281,7 +1477,7 @@ def deployment_status(deployment_id: int, current_user: Dict[str, Any] = Depends
             raise HTTPException(status_code=404, detail='배포를 찾을 수 없습니다.')
         if not _can_use_deployment(conn, current_user, row):
             raise HTTPException(status_code=403, detail='이 배포를 볼 수 없습니다.')
-        students = _class_students(conn, row['ClassId'])
+        students = _deployment_students(conn, row)
         attempts = conn.execute(
             'SELECT * FROM QuizAttempts WHERE DeploymentId = ? ORDER BY id', (deployment_id,)
         ).fetchall()
@@ -1384,7 +1580,7 @@ def deployment_results(deployment_id: int, current_user: Dict[str, Any] = Depend
             raise HTTPException(status_code=403, detail='이 수업의 결과를 볼 수 없습니다.')
         set_row = _require_set(conn, row['SetId'])
         version_id, questions = _deployment_questions(conn, row)
-        students = _class_students(conn, row['ClassId'])
+        students = _deployment_students(conn, row)
         attempts = conn.execute('SELECT * FROM QuizAttempts WHERE DeploymentId = ? ORDER BY id',
                                 (deployment_id,)).fetchall()
         max_score = max_score_of(questions)
@@ -1774,7 +1970,7 @@ def public_quiz(token: str):
         mode = _deployment_mode(deployment)
         preview = mode == 'preview'
         open_mode = mode == 'open'
-        students = _class_students(conn, deployment['ClassId']) if mode == 'class' else []
+        students = _deployment_students(conn, deployment) if mode in ('class', 'students') else []
         submitted_ids = set() if not students else {item['StudentRowId'] for item in conn.execute(
             'SELECT StudentRowId FROM QuizAttempts WHERE DeploymentId = ?', (deployment['id'],)
         ).fetchall() if item['StudentRowId']}
@@ -1821,16 +2017,18 @@ def public_submit(token: str, payload: PublicSubmit):
         if preview:
             student_name = '테스트'
         elif payload.student_id is not None:
-            if mode != 'class':
+            if mode not in ('class', 'students'):
                 raise HTTPException(status_code=400, detail='이 링크에서는 이름을 골라 낼 수 없습니다.')
-            student_row = conn.execute(
-                'SELECT s.rowid AS RowId, s.Name AS Name FROM ClassStudents cs '
-                'JOIN Students s ON s.rowid = cs.StudentId OR s.Id = cs.StudentId '
-                'WHERE cs.ClassId = ? AND s.rowid = ? GROUP BY s.rowid',
-                (deployment['ClassId'], payload.student_id),
-            ).fetchone()
+            roster_ids = {row['RowId'] for row in _deployment_students(conn, deployment)}
+            student_row = None
+            wanted = _as_int(payload.student_id)
+            if wanted in roster_ids:
+                student_row = conn.execute(
+                    'SELECT rowid AS RowId, Name FROM Students WHERE rowid = ?', (wanted,)
+                ).fetchone()
             if not student_row:
-                raise HTTPException(status_code=400, detail='이 수업의 학생이 아닙니다.')
+                raise HTTPException(status_code=400,
+                                    detail='이 링크의 학생이 아닙니다. 선생님께 확인해 주세요.')
             student_name = student_row['Name']
             exam_date = date.today().isoformat()
             if conn.execute('SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND StudentRowId = ?',
