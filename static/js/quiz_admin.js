@@ -1198,26 +1198,71 @@
 
     /* ------------------------------------------------------------ CSV */
 
+    function csvCell(value) {
+        return '"' + String(value === undefined || value === null ? '' : value).replace(/"/g, '""') + '"';
+    }
+
+    function csvAnswerText(question, given) {
+        if (given === undefined || given === null || given === '') return '';
+        if (question.type === 'choice' && (question.options || []).length) {
+            var index = typeof given === 'number' ? given : Number(given);
+            if (question.options[index] !== undefined) return question.options[index];
+        }
+        if (Array.isArray(given)) return given.join(' · ');
+        if (typeof given === 'object') {
+            return Object.keys(given)
+                .sort(function (left, right) { return Number(left) - Number(right); })
+                .map(function (key) { return given[key]; }).join(' · ');
+        }
+        return String(given);
+    }
+
+    function csvExpectedText(question) {
+        var expected = question.answer || [];
+        if (!expected.length) return '';
+        if (question.type === 'choice' && (question.options || []).length) {
+            var index = Number(expected[0]);
+            if (question.options[index] !== undefined) return question.options[index];
+        }
+        return expected.join(' · ');
+    }
+
+    /* CSV는 행이 문항, 열이 학생인 답안표로 저장한다. */
     function saveCsv() {
         if (!state.results) return;
-        var rows = [['학생', '구분', '제출시각', '풀기초', '점수', '만점']];
-        (state.results.students || []).forEach(function (student) {
-            rows.push([
-                student.name,
-                student.anonymous ? '익명' : '학생',
-                student.submitted_at || '',
-                student.duration_sec || '',
-                student.score === null ? '' : student.score,
-                student.max_score || ''
-            ]);
+        var results = state.results;
+        var students = results.students || [];
+        var questions = results.questions || [];
+        var rows = [['번호', '문제', '정답'].concat(students.map(function (student) {
+            return (student.name || '이름 없음') + (student.anonymous ? ' (익명)' : '');
+        })).concat(['정답률'])];
+
+        questions.forEach(function (question, index) {
+            var line = [index + 1, question.prompt, csvExpectedText(question)];
+            students.forEach(function (student) {
+                line.push(csvAnswerText(question, (student.answers || {})[String(question.id)]));
+            });
+            line.push(question.total ? Math.round((question.correct / question.total) * 100) + '%' : '');
+            rows.push(line);
         });
+
+        rows.push(['', '점수', ''].concat(students.map(function (student) {
+            return student.submitted ? (student.score + ' / ' + student.max_score) : '';
+        })).concat(['']));
+        rows.push(['', '제출 시각', ''].concat(students.map(function (student) {
+            return student.submitted_at || '';
+        })).concat(['']));
+        rows.push(['', '풀기 시간(초)', ''].concat(students.map(function (student) {
+            return student.submitted ? (student.duration_sec || 0) : '';
+        })).concat(['']));
+
         var csv = rows.map(function (row) {
-            return row.map(function (cell) { return '"' + String(cell).replace(/"/g, '""') + '"'; }).join(',');
+            return row.map(csvCell).join(',');
         }).join('\r\n');
         var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
         var link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
-        link.download = (state.results.set_title || 'quiz') + '_결과.csv';
+        link.download = (results.set_title || 'quiz') + '_답안표.csv';
         link.click();
         URL.revokeObjectURL(link.href);
     }

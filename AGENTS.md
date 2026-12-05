@@ -474,3 +474,9 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 증상(고침): 15문항으로 낸 링크에서 문제를 12문항으로 줄인 뒤 같은 링크로 다시 풀면, 학생 화면은 12문항인데 결과는 1차 버전 15문항 기준이라 점수가 `1/15`로 어긋났다. 이제 같은 링크는 15문항으로 나가고 15점 만점으로 채점되며, 12문항으로 내려면 새로 배포해야 한다.
 - 결과 화면은 `이 링크로 낸 응답은 낼 때의 N차 버전(M문항) 기준입니다`라는 안내와 함께, 지금 문제지와 다르면 `바뀐 문제로 내려면 사용하기로 새 링크를 만들어 주세요`를 보여 준다. 배포 이력 선택 상자에는 버전과 문항 수를 함께 표시해 15문항·12문항 배포를 구분한다.
 - 검증: `tests/test_quiz_versions.py`의 `test_old_link_keeps_its_own_question_set`, `test_preview_follows_current_questions`.
+
+## 문제지 결과 CSV(답안표)
+- 결과 화면의 `CSV 저장`은 **행이 문항, 열이 학생**인 답안표다. 머리글은 `번호, 문제, 정답, <학생 이름…>, 정답률`이고, 문항 행마다 학생이 고른 답을 글자로 풀어 쓴다(객관식은 보기 문구, 배열·짝 연결은 ` · `로 이어 붙임). 맨 아래에 `점수`(학생별 `score / max_score`), `제출 시각`, `풀기 시간(초)` 행을 붙인다.
+- `deployment_results`가 행마다 `answers`·`detail`(제출한 응답의 원본·채점 결과)을, `questions`마다 `options`·`answer`를 함께 준다. CSV는 이 값만으로 만들어 서버 왕복이 없다. 익명 응시는 이름 뒤에 `(익명)`을 붙인다.
+- 파일 이름은 `(문제지 이름)_답안표.csv`이며 UTF-8 BOM을 붙여 엑셀에서 글자가 깨지지 않는다.
+- 검증: `node --test tests/test_quiz_csv_ui.js`, `tests/test_quiz_versions.py`의 `test_results_include_each_students_answers`.

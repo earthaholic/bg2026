@@ -1599,9 +1599,20 @@ def deployment_results(deployment_id: int, current_user: Dict[str, Any] = Depend
                                 (deployment_id,)).fetchall()
         max_score = max_score_of(questions)
         rows = _roster_rows(students, attempts)
+        # CSV 답안표(행=문항, 열=학생)를 만들 수 있게 학생별 답안을 함께 준다.
+        answer_map = {
+            attempt['id']: (_loads(attempt['AnswersJson'], {}), _loads(attempt['DetailJson'], {}))
+            for attempt in attempts
+        }
         for item in rows:
             if not item['submitted']:
                 item['max_score'] = max_score
+                item['answers'] = {}
+                item['detail'] = {}
+            else:
+                answers, detail = answer_map.get(item['attempt_id'], ({}, {}))
+                item['answers'] = answers
+                item['detail'] = detail
         per_question = []
         for question in questions:
             correct = 0
@@ -1618,6 +1629,8 @@ def deployment_results(deployment_id: int, current_user: Dict[str, Any] = Depend
                 'id': question['id'], 'type': question['type'], 'type_label': question['type_label'],
                 'prompt': question['prompt'], 'correct': correct, 'answered': answered,
                 'total': len(attempts), 'points': question['points'],
+                # CSV 답안표가 보기·정답을 글자로 풀어 쓸 수 있게 함께 준다.
+                'options': question.get('options') or [], 'answer': question.get('answer') or [],
             })
         submitted = [item for item in rows if item['submitted']]
         durations = [item['duration_sec'] for item in submitted if item['duration_sec']]

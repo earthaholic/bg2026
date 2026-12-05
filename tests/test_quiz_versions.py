@@ -197,6 +197,21 @@ class QuizVersionTests(unittest.TestCase):
         self.assertTrue(public['preview'])
         self.assertEqual(len(public['questions']), 1)
 
+    def test_results_include_each_students_answers(self):
+        """CSV 답안표(행=문항, 열=학생)를 만들 수 있게 학생별 답안을 준다."""
+        deployment = self.deploy()
+        self.submit(deployment['token'])
+        results = quiz.deployment_results(deployment['id'], current_user=STAFF)
+        student = results['students'][0]
+        self.assertTrue(student['submitted'])
+        question_ids = [question['id'] for question in results['questions']]
+        self.assertEqual(sorted(student['answers'].keys()), sorted(str(i) for i in question_ids))
+        self.assertTrue(student['detail'][str(question_ids[0])]['correct'])
+        # CSV 답안표가 보기·정답을 글자로 쓸 수 있게 함께 준다.
+        first = results['questions'][0]
+        self.assertEqual(first['options'], ['저물다', '가로등'])
+        self.assertEqual(first['answer'], ['0'])
+
     def test_deleting_quiz_removes_versions(self):
         self.deploy()
         quiz.delete_quiz(self.set_id, force=True, current_user=STAFF)
