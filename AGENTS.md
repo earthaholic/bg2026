@@ -501,8 +501,8 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 검증: `tests/test_quiz_time_limit.py`, `node --test tests/test_quiz_time_limit_ui.js`.
 
 ## 링크를 열어 두는 시간(닫는 때)
-- `QuizDeployments.ClosesAt`까지 링크가 열려 있다. 배포 화면의 `#quiz-deploy-minutes`(10분·15분·20분·30분·1시간·1시간 30분·2시간·3시간·6시간·12시간·하루·3일·일주일, 기본 20분)로 정하고, 학생 배포와 `명단 없이 익명으로 받기`가 같은 값을 쓴다.
-- `quiz._normalize_open_minutes()`가 5분~`MAX_OPEN_MINUTES`(7일)로 다듬는다. 빈 값은 학생 배포 20분, 익명 링크 60분, 테스트 풀기 120분이다.
+- `QuizDeployments.ClosesAt`까지 링크가 열려 있다. 배포 화면의 `#quiz-deploy-minutes`(10분·15분·20분·30분·1시간·1시간 30분·2시간·3시간·6시간·12시간·하루·3일·일주일, 기본 일주일)로 정하고, 학생 배포와 `명단 없이 익명으로 받기`가 같은 값을 쓴다.
+- `quiz._normalize_open_minutes()`가 5분~`MAX_OPEN_MINUTES`(7일)로 다듬는다. 빈 값은 학생 배포·익명 링크 모두 일주일, 테스트 풀기 120분이다.
 - `#quiz-deploy-close-hint`가 닫힐 시각을 알려 주고, 고른 시간이 문제지 풀이 시간보다 짧으면 빨간 글로 알린다. 교실 화면의 남은 시간은 60분 이상이면 `1시간 30분`, 하루 이상이면 `2일 3시간`으로 보여 준다.
 - 검증: `tests/test_quiz_open_window.py`, `node --test tests/test_quiz_open_window_ui.js`.
 

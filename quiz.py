@@ -41,7 +41,8 @@ MAX_DEPLOY_STUDENTS = 200
 LINK_CONFIRMATION = '익명 시험 기록 연결'
 UNLINK_CONFIRMATION = '익명 시험 기록 연결 해제'
 MAX_ANSWER_LENGTH = 2000
-DEFAULT_MINUTES = 20
+# 링크를 열어 두는 시간(닫는 때)의 기본값. 배포 화면과 서버 모두 일주일이 기본이다.
+DEFAULT_MINUTES = 60 * 24 * 7
 # 링크를 열어 두는 시간(닫는 때). 5분부터 7일까지 고를 수 있다.
 MIN_OPEN_MINUTES = 5
 MAX_OPEN_MINUTES = 60 * 24 * 7
@@ -1580,7 +1581,7 @@ def deploy_open_quiz(set_id: int, payload: DeployRequest, request: Request,
         questions = _question_rows(conn, set_id)
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
-        minutes = _normalize_open_minutes(payload.minutes, default=60)
+        minutes = _normalize_open_minutes(payload.minutes)
         set_row = _require_set(conn, set_id)
         version = ensure_quiz_version(conn, set_id, current_user)
         survey_version_id = quiz_survey.deployment_survey_version(

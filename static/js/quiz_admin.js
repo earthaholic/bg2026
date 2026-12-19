@@ -1317,7 +1317,7 @@
 
     /* 링크를 몇 분 열어 둘지. 닫는 때 선택값을 그대로 쓴다. */
     function deployCloseMinutes() {
-        return Number((el('quiz-deploy-minutes') || {}).value || 20);
+        return Number((el('quiz-deploy-minutes') || {}).value || 10080);
     }
 
     /* 닫힐 시각을 '오늘 오후 8:20'처럼 적는다. */

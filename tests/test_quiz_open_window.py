@@ -75,10 +75,11 @@ class QuizOpenWindowTests(unittest.TestCase):
         self.assertEqual(deployment['minutes'], 5)
         self.assertAlmostEqual(self.stored_closes_in_minutes(deployment['id']), 5, delta=1)
 
-    def test_empty_link_time_uses_twenty_minutes(self):
-        self.assertEqual(self.deploy(0)['minutes'], 20)
-        self.assertEqual(quiz._normalize_open_minutes(None), 20)
-        self.assertEqual(quiz._normalize_open_minutes(''), 20)
+    def test_empty_link_time_uses_one_week(self):
+        # 배포 화면의 기본은 일주일이고, 빈 값도 일주일로 채운다.
+        self.assertEqual(self.deploy(0)['minutes'], 60 * 24 * 7)
+        self.assertEqual(quiz._normalize_open_minutes(None), 60 * 24 * 7)
+        self.assertEqual(quiz._normalize_open_minutes(''), 60 * 24 * 7)
         self.assertEqual(quiz._normalize_open_minutes(None, default=60), 60)
 
     def test_link_time_is_capped_at_one_week(self):
@@ -96,8 +97,8 @@ class QuizOpenWindowTests(unittest.TestCase):
                 self.assertAlmostEqual(
                     self.stored_closes_in_minutes(deployment['id']), minutes, delta=1)
 
-    def test_anonymous_link_keeps_sixty_minutes_when_empty(self):
-        self.assertEqual(self.open_link(0)['minutes'], 60)
+    def test_anonymous_link_uses_one_week_when_empty(self):
+        self.assertEqual(self.open_link(0)['minutes'], 60 * 24 * 7)
 
     def test_preview_keeps_two_hours_when_empty(self):
         preview = quiz.start_preview(self.set_id, REQUEST, current_user=STAFF)

@@ -11,15 +11,15 @@ const player = fs.readFileSync(path.join(__dirname, '../static/js/quiz_player.js
 
 test('닫는 때를 10분부터 일주일까지 고른다', () => {
     assert.match(template, /<select id="quiz-deploy-minutes" class="form-control">/);
-    assert.match(template, /<option value="20" selected>20분 뒤<\/option>/);
+    // 기본은 일주일이다.
+    assert.match(template, /<option value="10080" selected>일주일 뒤<\/option>/);
     assert.match(template, /<option value="60">1시간 뒤<\/option>/);
     assert.match(template, /<option value="1440">하루 뒤<\/option>/);
-    assert.match(template, /<option value="10080">일주일 뒤<\/option>/);
     assert.match(template, /id="quiz-deploy-close-hint"/);
 });
 
 test('익명 링크도 고른 닫는 때를 쓴다', () => {
-    assert.match(admin, /function deployCloseMinutes\(\) \{\n        return Number\(\(el\('quiz-deploy-minutes'\) \|\| \{\}\)\.value \|\| 20\);\n    \}/);
+    assert.match(admin, /function deployCloseMinutes\(\) \{\n        return Number\(\(el\('quiz-deploy-minutes'\) \|\| \{\}\)\.value \|\| 10080\);\n    \}/);
     assert.match(admin, /body: JSON\.stringify\(\{ student_ids: ids, minutes: minutes,\s*\n\s+survey_id: deploySurveyId\(\), banner_id: deployBannerId\(\) \}\)/);
     assert.match(admin, /body: JSON\.stringify\(\{ class_id: 0, minutes: deployCloseMinutes\(\),\s*\n\s+survey_id: deploySurveyId\(\), banner_id: deployBannerId\(\) \}\)/);
     assert.doesNotMatch(admin, /class_id: 0, minutes: 120/);
