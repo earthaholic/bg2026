@@ -512,7 +512,9 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 검증: `node --test tests/test_quiz_deploy_students_ui.js`(반이 많아도 한 줄·접기, 검색어로 반 좁히기).
 
 ## 문제지 풀기 전 설문
-- 설문은 문제지와 따로 만드는 자산(`QuizSurveys`)이고, 문제지에는 `QuizSets.SurveyId` 하나를 붙인다. 같은 설문을 여러 문제지가 쓰고 응답은 설문 기준으로 모인다. 만들기·수정·삭제는 `get_current_staff`, 조회·결과는 로그인 사용자다.
+- 설문은 문제지와 따로 만드는 자산(`QuizSurveys`)이다. 응답은 설문 기준으로 모이고, 만들기·수정·삭제는 `get_current_staff`, 조회·결과는 로그인 사용자다.
+- 설문은 **낼 때만 고른다**. 배포 화면의 `#quiz-deploy-survey`가 `설문 없음`/설문 목록을 고르고, `/deploy`·`/open`의 `survey_id`(0=없음)로 넘긴다. 고른 설문은 `QuizDeployments.SurveyVersionId`에 굳혀 그 링크에만 적용된다. 문제지에는 설문을 붙이지 않는다.
+- 초안에 설문 절이 있으면 설문을 만들어 두기만 하고(가져오기 결과의 `draft_survey`), 어느 링크에 쓸지는 낼 때 고른다. `QuizSets.SurveyId`는 더 쓰지 않는다(시작 시 0으로 정리).
 - 문항 유형은 `choice`(하나 고르기)·`multi`(여러 개 고르기)·`scale`(1~5 단계)·`text`(한 줄 쓰기) 네 가지이며 정답·점수·채점은 두지 않는다. 문항마다 필수 여부를 정한다.
 - 학생 순서: 이름(익명이면 이름·시험 일자) → `POST /api/quiz/{token}/enter`(응시자 확인) → 설문 → `POST /api/quiz/{token}/survey`(즉시 저장) → `POST /api/quiz/{token}/start`(이때 풀이 제한 시간 시작) → 문항. 설문이 제한 시간을 먹지 않는다.
 - 같은 배포·응시자가 설문을 두 번 내면 409이고, 이미 설문을 낸 사람이 다시 들어오면 설문을 건너뛰고 문제로 간다. 테스트 풀기(`preview`)는 설문을 보여 주되 저장하지 않는다.
@@ -524,7 +526,7 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 ## 문제지 초안의 설문 절
 - 초안 맨 끝 `설문: 이름` 줄 뒤의 번호 문항은 설문으로 읽습니다. `설문 안내:` 는 학생 화면 안내, 유형은 `[하나 고르기]`·`[여러 개 고르기]`·`[1~5 단계]`·`[한 줄 쓰기]`, 1~5 단계의 두 끝은 `양끝: A / B`, 질문 끝 `(선택)`은 답하지 않아도 넘어갑니다.
 - `quiz_draft.parse_draft/parse_json`이 `survey_title`·`survey_intro`·`survey_questions`를 함께 돌려주고, `format_summary`가 설문 줄을 덧붙입니다. JSON 초안은 `survey` 키를 씁니다.
-- `quiz_save_import`는 초안에 설문이 있으면 `quiz_survey.save_draft_survey()`로 **새 설문을 만들어** 그 문제지에 붙입니다. 이미 붙어 있던 설문은 링크만 떨어집니다(설문 자체는 남습니다). 화면·CLI가 같은 길을 씁니다.
+- `quiz_save_import`는 초안에 설문이 있으면 `quiz_survey.save_draft_survey()`로 **새 설문을 만들어 두기만 합니다**. 문제지에는 붙이지 않고, 낼 때 배포 화면에서 고릅니다. 화면·CLI가 같은 길을 씁니다.
 - 화면의 **AI에게 맡기기**는 `풀기 전 설문도 함께 만들기`를 체크했을 때만 요청 문구에 설문 형식을 넣습니다. 초안 가져오기 결과는 `서베이 N문항`을 함께 알립니다.
 - 규칙 원본은 `docs/문제지_초안_규칙.md` 5장이며 `/quiz-guide`·`/quiz-guide.txt`가 그대로 내려 줍니다.
 - 검증: `tests/test_quiz_draft.py`의 `DraftSurveyTests`, `tests/test_quiz_survey.py`의 `test_import_draft_creates_and_attaches_survey`.

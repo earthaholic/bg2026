@@ -68,7 +68,7 @@ test('배포 요청은 고른 학생 번호를 보낸다', () => {
     const start = admin.indexOf('function startDeploy()');
     const block = admin.slice(start, start + 600);
     assert.match(block, /var ids = pickedIds\(\);/);
-    assert.match(block, /JSON\.stringify\(\{ student_ids: ids, minutes: minutes \}\)/);
+    assert.match(block, /JSON\.stringify\(\{ student_ids: ids, minutes: minutes,\s*\n\s+survey_id: deploySurveyId\(\) \}\)/);
     assert.doesNotMatch(block, /class_id:/);
     assert.match(admin, /function pickedIds\(\)/);
 });

@@ -144,11 +144,12 @@ def init_quiz_survey_tables(connection=None):
         CREATE INDEX IF NOT EXISTS idx_quiz_survey_response_survey
           ON QuizSurveyResponses(SurveyId, id);
         ''')
-        # 문제지에 붙은 설문 하나와, 배포할 때 굳혀 둔 설문 버전.
-        if 'SurveyId' not in _table_columns(conn, 'QuizSets'):
-            conn.execute('ALTER TABLE QuizSets ADD COLUMN SurveyId INTEGER NOT NULL DEFAULT 0')
+        # 배포할 때 고른 설문 버전만 남긴다. 문제지에는 설문을 붙이지 않는다.
         if 'SurveyVersionId' not in _table_columns(conn, 'QuizDeployments'):
             conn.execute('ALTER TABLE QuizDeployments ADD COLUMN SurveyVersionId INTEGER NOT NULL DEFAULT 0')
+        if 'SurveyId' in _table_columns(conn, 'QuizSets'):
+            # 예전 판에서 문제지에 붙여 둔 값은 더 쓰지 않는다.
+            conn.execute('UPDATE QuizSets SET SurveyId = 0 WHERE SurveyId <> 0')
         if connection is None:
             conn.commit()
     finally:
@@ -230,9 +231,7 @@ def survey_meta(conn, survey_id: int) -> Dict[str, Any]:
             'SELECT COUNT(*) FROM QuizSurveyQuestions WHERE SurveyId = ?', (row['id'],)
         ).fetchone()[0],
         'response_count': responses,
-        'set_count': conn.execute(
-            'SELECT COUNT(*) FROM QuizSets WHERE SurveyId = ?', (row['id'],)
-        ).fetchone()[0],
+        'deployment_count': _deployment_count(conn, row['id']),
         'created_by': row['CreatedBy'],
         'updated_by': row['UpdatedBy'],
         'created_at': row['CreatedAt'],
@@ -241,7 +240,7 @@ def survey_meta(conn, survey_id: int) -> Dict[str, Any]:
 
 
 def survey_options(conn, limit: int = 200) -> List[Dict[str, Any]]:
-    """문제지 편집기가 고를 수 있는 설문 목록."""
+    """낼 때 고를 수 있는 설문 목록."""
     rows = conn.execute(
         '''SELECT s.id, s.Title,
                   (SELECT COUNT(*) FROM QuizSurveyQuestions q WHERE q.SurveyId = s.id) AS QuestionCount,
@@ -256,11 +255,16 @@ def survey_options(conn, limit: int = 200) -> List[Dict[str, Any]]:
     } for item in rows]
 
 
-def survey_summary(conn, set_row) -> Optional[Dict[str, Any]]:
-    """문제지에 붙은 설문의 요약. 없으면 None."""
-    survey_id = _as_int(_field(set_row, 'SurveyId'))
-    if not survey_id:
-        return None
+def _deployment_count(conn, survey_id: int) -> int:
+    """이 설문을 골라 낸 링크 수."""
+    return conn.execute(
+        '''SELECT COUNT(*) FROM QuizDeployments d
+             JOIN QuizSurveyVersions v ON v.id = d.SurveyVersionId
+            WHERE v.SurveyId = ?''', (_as_int(survey_id),),
+    ).fetchone()[0]
+
+
+def survey_summary_by_id(conn, survey_id: int) -> Optional[Dict[str, Any]]:
     row = survey_row(conn, survey_id)
     if not row:
         return None
@@ -315,12 +319,28 @@ def ensure_survey_version(conn, survey_id: int, current_user: Dict[str, Any]) ->
     return {'id': cursor.lastrowid, 'version_no': number, 'question_count': len(questions)}
 
 
-def deployment_survey_version(conn, set_row, current_user: Dict[str, Any]) -> int:
-    """배포할 때 굳혀 둘 설문 버전. 문제지에 설문이 없으면 0."""
-    summary = survey_summary(conn, set_row)
-    if not summary or not summary['question_count']:
+def deployment_survey_version(conn, survey_id: Optional[int],
+                             current_user: Dict[str, Any]) -> int:
+    """낼 때 고른 설문을 버전으로 굳힌다. 0이거나 비었으면 설문 없이 낸다."""
+    target = max(0, _as_int(survey_id))
+    if not target:
         return 0
-    return ensure_survey_version(conn, summary['id'], current_user)['id']
+    if survey_row(conn, target) is None:
+        raise HTTPException(status_code=404, detail='설문을 찾을 수 없습니다.')
+    if not survey_questions(conn, target):
+        raise HTTPException(status_code=400, detail='문항이 없는 설문은 낼 수 없습니다.')
+    return ensure_survey_version(conn, target, current_user)['id']
+
+
+def survey_of_version(conn, version_id: int) -> Optional[Dict[str, Any]]:
+    """낼 때 굳힌 설문 버전이 가리키는 설문의 요약."""
+    if not version_id:
+        return None
+    version = conn.execute('SELECT SurveyId FROM QuizSurveyVersions WHERE id = ?',
+                           (_as_int(version_id),)).fetchone()
+    if not version:
+        return None
+    return survey_summary_by_id(conn, version['SurveyId'])
 
 
 def _version_questions(conn, version_id: int) -> List[Dict[str, Any]]:
@@ -629,7 +649,7 @@ def survey_results(conn, survey_id: int) -> Dict[str, Any]:
         'intro': meta['intro'],
         'question_count': meta['question_count'],
         'response_count': meta['response_count'],
-        'set_count': meta['set_count'],
+        'deployment_count': meta['deployment_count'],
         'versions': versions,
         'deployments': [{
             'deployment_id': item['Id'],
@@ -765,8 +785,7 @@ def list_surveys(q: str = '', current_user: Dict[str, Any] = Depends(get_current
     try:
         sql = '''SELECT s.*,
                    (SELECT COUNT(*) FROM QuizSurveyQuestions qs WHERE qs.SurveyId = s.id) AS QuestionCount,
-                   (SELECT COUNT(*) FROM QuizSurveyResponses r WHERE r.SurveyId = s.id) AS ResponseCount,
-                   (SELECT COUNT(*) FROM QuizSets qz WHERE qz.SurveyId = s.id) AS SetCount
+                   (SELECT COUNT(*) FROM QuizSurveyResponses r WHERE r.SurveyId = s.id) AS ResponseCount
                  FROM QuizSurveys s'''
         clauses, params = [], []
         if q.strip():
@@ -783,7 +802,7 @@ def list_surveys(q: str = '', current_user: Dict[str, Any] = Depends(get_current
             'intro': item['Intro'],
             'question_count': item['QuestionCount'],
             'response_count': item['ResponseCount'],
-            'set_count': item['SetCount'],
+            'deployment_count': _deployment_count(conn, item['id']),
             'updated_at': item['UpdatedAt'],
             'created_by': item['CreatedBy'],
         } for item in rows]}
@@ -868,18 +887,20 @@ def delete_survey(survey_id: int, force: bool = False,
         responses = conn.execute(
             'SELECT COUNT(*) FROM QuizSurveyResponses WHERE SurveyId = ?', (survey_id,)
         ).fetchone()[0]
-        sets = conn.execute(
-            'SELECT COUNT(*) FROM QuizSets WHERE SurveyId = ?', (survey_id,)
-        ).fetchone()[0]
-        if not force and (responses or sets):
+        deployments = _deployment_count(conn, survey_id)
+        if not force and (responses or deployments):
+            parts = []
+            if deployments:
+                parts.append('낸 링크가 %d개' % deployments)
+            if responses:
+                parts.append('응답이 %d건' % responses)
             raise HTTPException(
                 status_code=400,
-                detail='이 설문은 문제지 %d개에 붙어 있고 응답이 %d건 있습니다. 그래도 지우려면 확인이 필요합니다.'
-                       % (sets, responses))
+                detail='이 설문은 ' + ', '.join(parts) + ' 있습니다. 그래도 지우려면 확인이 필요합니다.')
         write_audit_log('QuizSurveys', survey_id, 'DELETE',
-                        {'Title': row['Title'], 'responses': responses, 'sets': sets}, None, None,
+                        {'Title': row['Title'], 'responses': responses,
+                         'deployments': deployments}, None, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
-        conn.execute('UPDATE QuizSets SET SurveyId = 0 WHERE SurveyId = ?', (survey_id,))
         conn.execute('DELETE FROM QuizSurveyResponses WHERE SurveyId = ?', (survey_id,))
         conn.execute('DELETE FROM QuizSurveyVersions WHERE SurveyId = ?', (survey_id,))
         conn.execute('DELETE FROM QuizSurveyQuestions WHERE SurveyId = ?', (survey_id,))

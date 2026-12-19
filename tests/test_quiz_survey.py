@@ -77,12 +77,16 @@ class QuizSurveyTests(unittest.TestCase):
             survey['id'],
             quiz_survey.SurveyQuestionPayload(type='text', prompt='궁금한 점'),
             current_user=STAFF)
-        quiz.update_quiz(self.set_id, quiz.SetUpdate(survey_id=survey['id']), current_user=STAFF)
+        self.survey = survey
         return survey
 
-    def deploy(self):
+    def deploy(self, survey_id=None):
+        """설문을 고르지 않으면 낸 설문이 없다(문제지에는 설문을 붙이지 않는다)."""
+        if survey_id is None and getattr(self, 'survey', None):
+            survey_id = self.survey['id']
         return quiz.deploy_quiz(self.set_id, quiz.DeployRequest(
-            class_id=0, minutes=20, student_ids=[1]), REQUEST, current_user=STAFF)
+            class_id=0, minutes=20, student_ids=[1], survey_id=survey_id), REQUEST,
+            current_user=STAFF)
 
     def answers(self):
         return {str(self.choice['id']): 2, str(self.scale['id']): 4,
@@ -137,15 +141,12 @@ class QuizSurveyTests(unittest.TestCase):
                                                   options=['하나']),
                 current_user=STAFF)
 
-    def test_only_one_survey_attaches_to_a_quiz(self):
+    def test_quiz_does_not_hold_a_survey(self):
+        """설문은 문제지가 아니라 낼 때 고른다."""
         survey = self.make_survey()
-        row = self.conn.execute('SELECT SurveyId FROM QuizSets WHERE id = ?',
-                                (self.set_id,)).fetchone()
-        self.assertEqual(row['SurveyId'], survey['id'])
-        quiz.update_quiz(self.set_id, quiz.SetUpdate(clear_survey=True), current_user=STAFF)
-        row = self.conn.execute('SELECT SurveyId FROM QuizSets WHERE id = ?',
-                                (self.set_id,)).fetchone()
-        self.assertEqual(row['SurveyId'], 0)
+        detail = quiz.get_quiz(self.set_id, current_user=STAFF)
+        self.assertNotIn('survey', detail)
+        self.assertEqual([item['id'] for item in detail['survey_options']], [survey['id']])
 
     # ---------------------------------------------------------------- 학생 흐름
 
@@ -197,9 +198,10 @@ class QuizSurveyTests(unittest.TestCase):
         self.assertFalse(entered['survey_required'])
 
     def test_anonymous_taker_also_answers_the_survey(self):
-        self.make_survey()
+        survey = self.make_survey()
         deployment = quiz.deploy_open_quiz(
-            self.set_id, quiz.DeployRequest(class_id=0, minutes=60), REQUEST, current_user=STAFF)
+            self.set_id, quiz.DeployRequest(class_id=0, minutes=60, survey_id=survey['id']),
+            REQUEST, current_user=STAFF)
         submitted = quiz.public_survey_submit(deployment['token'], quiz.PublicSurvey(
             anonymous=True, student_name='봄이', exam_date=quiz.date.today().isoformat(),
             answers=self.answers()))
@@ -259,12 +261,10 @@ class QuizSurveyTests(unittest.TestCase):
         quiz_survey.delete_survey(1, force=True, current_user=STAFF)
         self.assertEqual(self.conn.execute(
             'SELECT COUNT(*) FROM QuizSurveyResponses').fetchone()[0], 0)
-        self.assertEqual(self.conn.execute(
-            'SELECT SurveyId FROM QuizSets WHERE id = ?', (self.set_id,)).fetchone()['SurveyId'], 0)
 
     # ---------------------------------------------------------------- 초안·학생·비교
 
-    def test_import_draft_creates_and_attaches_survey(self):
+    def test_import_draft_creates_a_survey_to_pick_later(self):
         draft = '''1. [객관식] 고른 낱말은?
 ① 저물다
 ② 가로등
@@ -277,12 +277,11 @@ class QuizSurveyTests(unittest.TestCase):
 2. [한 줄 쓰기] 궁금한 점 (선택)
 '''
         saved = quiz.import_quiz(quiz.ImportPayload(text=draft), current_user=STAFF)
-        self.assertEqual(saved['survey_question_count'], 2)
-        self.assertTrue(saved['survey_id'])
-        self.assertEqual(saved['survey_title'], '읽기 전 마음')
-        attached = self.conn.execute(
-            'SELECT SurveyId FROM QuizSets WHERE id = ?', (saved['id'],)).fetchone()['SurveyId']
-        self.assertEqual(attached, saved['survey_id'])
+        self.assertEqual(saved['draft_survey']['title'], '읽기 전 마음')
+        self.assertEqual(saved['draft_survey']['question_count'], 2)
+        # 문제지에는 붙지 않고, 배포할 때 고를 수 있는 목록에만 올라간다.
+        options = quiz.get_quiz(saved['id'], current_user=STAFF)['survey_options']
+        self.assertEqual([item['id'] for item in options], [saved['draft_survey']['id']])
 
     def test_student_survey_responses_are_listed(self):
         self.make_survey()
@@ -317,6 +316,35 @@ class QuizSurveyTests(unittest.TestCase):
         student = data['students'][0]
         self.assertEqual(student['before'][str(self.choice['id'])], '아주 좋아요')
         self.assertEqual(student['after'][str(self.choice['id'])], '아주 싫어요')
+
+    # ---------------------------------------------------------------- 낼 때 설문 고르기
+
+    def test_link_can_skip_the_survey(self):
+        self.make_survey()
+        deployment = self.deploy(survey_id=0)
+        self.assertIsNone(quiz.public_quiz(deployment['token'])['survey'])
+        entered = quiz.public_enter(deployment['token'], quiz.PublicStart(student_id=1))
+        self.assertFalse(entered['survey_required'])
+
+    def test_link_can_use_another_survey(self):
+        self.make_survey()
+        other = quiz_survey.create_survey(
+            quiz_survey.SurveyCreate(title='수업 후 느낌'), current_user=STAFF)
+        quiz_survey.add_survey_question(
+            other['id'],
+            quiz_survey.SurveyQuestionPayload(type='choice', prompt='오늘 수업은 어땠나요?',
+                                              options=['좋았어요', '그저 그랬어요']),
+            current_user=STAFF)
+        deployment = self.deploy(survey_id=other['id'])
+        public = quiz.public_quiz(deployment['token'])['survey']
+        self.assertEqual(public['title'], '수업 후 느낌')
+        self.assertEqual(public['questions'][0]['prompt'], '오늘 수업은 어땠나요?')
+
+    def test_unknown_survey_cannot_be_used(self):
+        self.make_survey()
+        with self.assertRaises(HTTPException) as caught:
+            self.deploy(survey_id=999)
+        self.assertEqual(caught.exception.status_code, 404)
 
     def test_comparison_needs_two_responded_links(self):
         survey = self.make_survey()

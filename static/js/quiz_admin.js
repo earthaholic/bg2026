@@ -218,7 +218,6 @@
             }
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
             renderVersionBadge(data);
-            renderSurveyPicker(data);
             renderTree();
             renderSource();
             if (state.questionId) {
@@ -417,8 +416,8 @@
             if (dialog && dialog.close) dialog.close();
             el('quiz-import-json').value = '';
             notify(saved.imported + '개 문항을 가져왔습니다.'
-                + (saved.survey_question_count
-                    ? ' 설문 ' + saved.survey_question_count + '문항도 이 문제지에 붙였습니다.' : ''));
+                + (saved.draft_survey
+                    ? ' 설문 ' + saved.draft_survey.question_count + '문항도 만들었습니다. 낼 때 배포 화면에서 고르세요.' : ''));
             return reloadSet();
         }).then(function (data) {
             var questions = (data && data.questions) || [];
@@ -609,7 +608,6 @@
             state.set = data;
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
             renderVersionBadge(data);
-            renderSurveyPicker(data);
             renderTree();
             renderSource();
             renderBookBadge(data);
@@ -745,11 +743,7 @@
             state.students = result[2].items || [];
             if (!Array.isArray(state.picked)) state.picked = [];
             el('quiz-deploy-set-title').textContent = state.set.title;
-            var summary = el('quiz-deploy-summary');
-            summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
-                + '문항 ' + (state.set.questions || []).length + '개'
-                + ' · 풀이 ' + timeLimitLabel(state.set.time_limit_minutes)
-                + (state.set.survey ? ' · 설문 ' + state.set.survey.question_count + '문항 먼저' : '');
+            renderDeploySurvey();
             renderDeployCloseHint();
             // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
             var preset = state.classId;
@@ -970,13 +964,63 @@
         hint.classList.toggle('is-warn', tooShort);
     }
 
+    /* 이번에 낼 때 붙일 설문. 문제지와 상관없이 배포할 때마다 고른다. */
+    function renderDeploySurvey() {
+        var select = el('quiz-deploy-survey');
+        if (!select) return;
+        var set = state.set || {};
+        var previous = select.dataset.filled === '1' ? Number(select.value) : 0;
+        select.innerHTML = '';
+        var none = make('option', null, '설문 없음');
+        none.value = '0';
+        select.appendChild(none);
+        ((set.survey_options) || []).forEach(function (item) {
+            var option = make('option', null, item.title + ' (' + item.question_count + '문항)');
+            option.value = String(item.id);
+            select.appendChild(option);
+        });
+        var wanted = Array.prototype.some.call(select.options, function (option) {
+            return Number(option.value) === previous;
+        }) ? previous : 0;
+        select.value = String(wanted);
+        select.dataset.filled = '1';
+        renderDeploySummary();
+    }
+
+    /* 배포 요약: 문항·풀이 시간과 이번에 붙일 설문을 함께 보여 준다. */
+    function renderDeploySummary() {
+        var summary = el('quiz-deploy-summary');
+        if (!summary || !state.set) return;
+        var select = el('quiz-deploy-survey');
+        var surveyId = select ? Number(select.value) || 0 : 0;
+        var surveyLabel = '';
+        if (surveyId && select) {
+            surveyLabel = Array.prototype.filter.call(select.options, function (option) {
+                return Number(option.value) === surveyId;
+            }).map(function (option) {
+                return option.textContent;
+            })[0] || '';
+            surveyLabel = ' · 설문 ' + surveyLabel.replace(/\s*\(\d+문항\)$/, '') + ' 먼저';
+        }
+        summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
+            + '문항 ' + (state.set.questions || []).length + '개'
+            + ' · 풀이 ' + timeLimitLabel(state.set.time_limit_minutes)
+            + (surveyId ? surveyLabel : ' · 설문 없음');
+    }
+
+    function deploySurveyId() {
+        var select = el('quiz-deploy-survey');
+        return select ? (Number(select.value) || 0) : 0;
+    }
+
     function startDeploy() {
         var ids = pickedIds();
         if (!ids.length) { notify('문제지를 낼 학생을 골라 주세요.'); return; }
         var minutes = deployCloseMinutes();
         api('/api/user/quizzes/' + state.setId + '/deploy', {
             method: 'POST',
-            body: JSON.stringify({ student_ids: ids, minutes: minutes })
+            body: JSON.stringify({ student_ids: ids, minutes: minutes,
+                survey_id: deploySurveyId() })
         }).then(function (deployment) {
             state.deployment = deployment;
             go('quiz-live');
@@ -989,7 +1033,8 @@
         if (!state.setId) { go('quiz-list'); return; }
         api('/api/user/quizzes/' + state.setId + '/open', {
             method: 'POST',
-            body: JSON.stringify({ class_id: 0, minutes: deployCloseMinutes() })
+            body: JSON.stringify({ class_id: 0, minutes: deployCloseMinutes(),
+                survey_id: deploySurveyId() })
         }).then(function (deployment) {
             state.deployment = Object.assign({}, deployment, { mode: 'open' });
             go('quiz-live');
@@ -2048,6 +2093,8 @@
             renderDeployStudents();
             renderPickedStudents();
         });
+        var surveySelect = el('quiz-deploy-survey');
+        if (surveySelect) surveySelect.addEventListener('change', renderDeploySummary);
         el('btn-quiz-start-deploy').addEventListener('click', startDeploy);
         var closeSelect = el('quiz-deploy-minutes');
         if (closeSelect) {
@@ -2088,10 +2135,6 @@
         if (surveyCsv) surveyCsv.addEventListener('click', saveSurveyCsv);
 
         /* 풀기 전 설문 */
-        var editorSurvey = el('quiz-editor-survey');
-        if (editorSurvey) editorSurvey.addEventListener('change', changeEditorSurvey);
-        var surveyManage = el('btn-quiz-survey-manage');
-        if (surveyManage) surveyManage.addEventListener('click', function () { go('quiz-survey'); });
         var surveyNew = el('btn-quiz-survey-new');
         if (surveyNew) surveyNew.addEventListener('click', createSurvey);
         var surveySearch = el('btn-quiz-survey-search');
@@ -2197,58 +2240,6 @@
 
     /* ------------------------------------------------------------ 풀기 전 설문 */
 
-    /* 문제지 편집기의 설문 줄: 없음 / 만든 설문 중 하나. */
-    function renderSurveyPicker(data) {
-        var select = el('quiz-editor-survey');
-        var note = el('quiz-editor-survey-note');
-        if (!select || !note) return;
-        select.innerHTML = '';
-        var none = make('option', null, '설문 없음');
-        none.value = '0';
-        select.appendChild(none);
-        ((data && data.survey_options) || []).forEach(function (item) {
-            var option = make('option', null, item.title + ' (' + item.question_count + '문항)');
-            option.value = String(item.id);
-            select.appendChild(option);
-        });
-        var current = (data && data.survey) || null;
-        if (!current) {
-            select.value = '0';
-            note.textContent = '설문 없음 · 문제부터 풉니다';
-            return;
-        }
-        var exists = Array.prototype.some.call(select.options, function (option) {
-            return Number(option.value) === current.id;
-        });
-        if (!exists) {
-            var extra = make('option', null, current.title + ' (' + current.question_count + '문항)');
-            extra.value = String(current.id);
-            select.appendChild(extra);
-        }
-        select.value = String(current.id);
-        note.textContent = current.title + ' · ' + current.question_count + '문항을 먼저 받습니다';
-    }
-
-    function changeEditorSurvey() {
-        var select = el('quiz-editor-survey');
-        if (!select || !state.setId) return;
-        var value = Number(select.value) || 0;
-        var body = value ? { survey_id: value } : { clear_survey: true };
-        api('/api/user/quizzes/' + state.setId, {
-            method: 'PUT',
-            body: JSON.stringify(body)
-        }).then(function () {
-            notify(value ? '문제지에 설문을 붙였습니다.' : '설문을 떼었습니다.');
-            return api('/api/user/quizzes/' + state.setId);
-        }).then(function (data) {
-            state.set = data;
-            renderSurveyPicker(data);
-        }).catch(function (error) {
-            notify(error.message);
-            renderSurveyPicker(state.set);
-        });
-    }
-
     function loadSurveys() {
         var body = el('quiz-survey-list-body');
         if (!body) return;
@@ -2274,7 +2265,7 @@
         var tr = make('tr');
         tr.appendChild(make('td', 'quiz-name-cell', item.title));
         tr.appendChild(make('td', null, String(item.question_count || 0)));
-        tr.appendChild(make('td', null, (item.set_count || 0) + '개'));
+        tr.appendChild(make('td', null, (item.deployment_count || 0) + '개'));
         tr.appendChild(make('td', null, (item.response_count || 0) + '건'));
         var actions = make('td', 'quiz-row-actions');
         if (item.response_count) {
@@ -2540,13 +2531,13 @@
     function deleteSurvey() {
         api('/api/user/surveys/' + state.surveyId).then(function (data) {
             var message = '이 설문을 삭제할까요?';
-            if (data.set_count || data.response_count) {
-                message = '이 설문은 문제지 ' + data.set_count + '개에 붙어 있고 응답이 '
+            if (data.deployment_count || data.response_count) {
+                message = '이 설문은 ' + data.deployment_count + '개 링크에 냈고 응답이 '
                     + data.response_count + '건 있습니다.\n\n삭제하면 응답도 함께 사라지고, '
-                    + '붙어 있던 문제지에서는 설문이 떨어집니다.';
+                    + '그 링크들은 설문 없이 열립니다.';
             }
             if (!window.confirm(message)) return;
-            var force = (data.set_count || data.response_count) ? '?force=true' : '';
+            var force = (data.deployment_count || data.response_count) ? '?force=true' : '';
             return api('/api/user/surveys/' + state.surveyId + force, { method: 'DELETE' })
                 .then(function () {
                     notify('설문을 삭제했습니다.');
@@ -2919,8 +2910,7 @@
                 + (data.question_count || 0) + '개'
                 + ((data.versions || []).length > 1 ? ' · 문항이 바뀐 버전은 나눠서 셉니다' : '');
             el('quiz-survey-stat-responses').textContent = String(data.response_count || 0);
-            el('quiz-survey-stat-sets').textContent = String(data.set_count || 0);
-            el('quiz-survey-stat-deployments').textContent = String((data.deployments || []).length);
+            el('quiz-survey-stat-deployments').textContent = String(data.deployment_count || 0);
             el('quiz-survey-stat-questions').textContent = String(data.question_count || 0);
             var box = el('quiz-survey-results-body');
             box.innerHTML = '';

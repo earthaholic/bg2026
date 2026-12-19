@@ -23,13 +23,11 @@ test('설문 목록·편집·결과 화면이 있다', () => {
     assert.match(app, /targetView === 'quiz-survey'/);
 });
 
-test('문제지 편집기에서 설문을 붙이고 뗄 수 있다', () => {
-    assert.match(template, /id="quiz-editor-survey"/);
-    assert.match(template, /id="quiz-editor-survey-note"/);
-    assert.match(admin, /function renderSurveyPicker\(data\)/);
-    assert.match(admin, /var body = value \? \{ survey_id: value \} : \{ clear_survey: true \};/);
+test('문제지에는 설문을 붙이지 않고 낼 때 고른다', () => {
+    assert.doesNotMatch(template, /id="quiz-editor-survey"/);
+    assert.doesNotMatch(admin, /renderSurveyPicker/);
     assert.match(admin, /'문항 ' \+ \(state\.set\.questions \|\| \[\]\)\.length \+ '개'/);
-    assert.match(admin, /state\.set\.survey \? ' · 설문 ' \+ state\.set\.survey\.question_count \+ '문항 먼저' : ''/);
+    assert.match(admin, /function renderDeploySurvey\(\)/);
 });
 
 test('설문 문항은 네 가지 유형과 필수 여부를 쓴다', () => {
@@ -88,8 +86,8 @@ test('초안·AI 요청에 설문 절을 함께 만들 수 있다', () => {
     assert.match(template, /id="quiz-ai-survey"/);
     assert.match(admin, /if \(el\('quiz-ai-survey'\) && el\('quiz-ai-survey'\)\.checked\)/);
     assert.match(admin, /문제를 풀기 전에 낼 설문 3문항을 초안 맨 끝에 붙여 주세요/);
-    assert.match(admin, /saved\.survey_question_count/);
-    assert.match(admin, /function reloadSet\(\)[\s\S]{0,400}renderSurveyPicker\(data\);/);
+    assert.match(admin, /saved\.draft_survey/);
+    assert.match(admin, /낼 때 배포 화면에서 고르세요/);
 });
 
 test('학생 상세와 월말보고에서 설문 응답을 본다', () => {
@@ -116,4 +114,14 @@ test('읽기 전·후 비교 화면이 두 링크를 골라 보여 준다', () =
     assert.match(admin, /같이 응답한 학생 '/);
     assert.match(admin, /두 링크의 설문 문항이 달라/);
     assert.match(adminCss, /\.quiz-survey-compare-table \{/);
+});
+
+test('설문은 낼 때 고르고 기본값은 두지 않는다', () => {
+    assert.match(template, /id="quiz-deploy-survey"/);
+    assert.match(admin, /function renderDeploySurvey\(\)/);
+    assert.match(admin, /function deploySurveyId\(\)/);
+    assert.match(admin, /survey_id: deploySurveyId\(\)/);
+    assert.match(admin, /\+ \(surveyId \? surveyLabel : ' · 설문 없음'\)/);
+    assert.match(admin, /surveySelect\.addEventListener\('change', renderDeploySummary\)/);
+    assert.doesNotMatch(admin, /문제지 기본/);
 });

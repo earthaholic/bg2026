@@ -231,8 +231,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             'imported': saved['imported'],
             'max_score': saved['max_score'],
             'question_count': saved['question_count'],
-            'survey_title': saved.get('survey_title', ''),
-            'survey_question_count': saved.get('survey_question_count', 0),
+            'draft_survey': saved.get('draft_survey'),
         }
         if args.publish:
             payload['deployment'] = _publish(conn, saved['id'], args.publish,
@@ -245,9 +244,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         print('문제지 %d번 · %s' % (payload['set_id'], payload['title']))
         print('문항 %d개(이번에 %d개)' % (
             payload['question_count'], payload['imported']))
-        if payload['survey_question_count']:
-            print('설문: %s · %d문항을 만들어 이 문제지에 붙였습니다.' % (
-                payload['survey_title'] or '(이름 없음)', payload['survey_question_count']))
+        if payload.get('draft_survey'):
+            survey = payload['draft_survey']
+            print('설문: %s · %d문항을 만들었습니다. 낼 때 배포 화면에서 고르세요.' % (
+                survey.get('title') or '(이름 없음)', survey.get('question_count') or 0))
         if 'deployment' in payload:
             deployment = payload['deployment']
             print('배포: %s · %d명 · %s까지' % (deployment['class_name'],

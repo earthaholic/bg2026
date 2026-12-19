@@ -20,8 +20,8 @@ test('닫는 때를 10분부터 일주일까지 고른다', () => {
 
 test('익명 링크도 고른 닫는 때를 쓴다', () => {
     assert.match(admin, /function deployCloseMinutes\(\) \{\n        return Number\(\(el\('quiz-deploy-minutes'\) \|\| \{\}\)\.value \|\| 20\);\n    \}/);
-    assert.match(admin, /body: JSON\.stringify\(\{ student_ids: ids, minutes: minutes \}\)/);
-    assert.match(admin, /body: JSON\.stringify\(\{ class_id: 0, minutes: deployCloseMinutes\(\) \}\)/);
+    assert.match(admin, /body: JSON\.stringify\(\{ student_ids: ids, minutes: minutes,\s*\n\s+survey_id: deploySurveyId\(\) \}\)/);
+    assert.match(admin, /body: JSON\.stringify\(\{ class_id: 0, minutes: deployCloseMinutes\(\),\s*\n\s+survey_id: deploySurveyId\(\) \}\)/);
     assert.doesNotMatch(admin, /class_id: 0, minutes: 120/);
 });
 

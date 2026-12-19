@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261219-quiz-survey4">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-survey4">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-survey6">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2454,7 +2454,7 @@
                             <div class="table-responsive">
                                 <table class="modern-table">
                                     <thead>
-                                        <tr><th>설문 이름</th><th>문항</th><th>붙은 문제지</th><th>응답</th><th class="quiz-col-action">관리</th></tr>
+                                        <tr><th>설문 이름</th><th>문항</th><th>낸 링크</th><th>응답</th><th class="quiz-col-action">관리</th></tr>
                                     </thead>
                                     <tbody id="quiz-survey-list-body">
                                         <tr><td colspan="5" class="quiz-empty">설문을 불러오는 중입니다…</td></tr>
@@ -2541,7 +2541,6 @@
                         <div class="quiz-results-main">
                             <div class="quiz-stat-row">
                                 <div class="card quiz-stat"><span>설문 응답</span><b id="quiz-survey-stat-responses">0</b></div>
-                                <div class="card quiz-stat"><span>붙은 문제지</span><b id="quiz-survey-stat-sets">0</b></div>
                                 <div class="card quiz-stat"><span>낸 링크</span><b id="quiz-survey-stat-deployments">0</b></div>
                                 <div class="card quiz-stat"><span>문항</span><b id="quiz-survey-stat-questions">0</b></div>
                             </div>
@@ -2601,13 +2600,6 @@
                             <button type="button" id="btn-quiz-versions" class="btn btn-sm btn-outline"><i class="fa-solid fa-code-branch"></i> 버전 <span id="quiz-version-badge">0</span></button>
                             <button type="button" id="btn-quiz-deploy" class="btn btn-sm btn-primary"><i class="fa-solid fa-qrcode"></i> 배포</button>
                         </div>
-                    </div>
-                    <div class="quiz-source-bar quiz-survey-bar">
-                        <span class="quiz-source-title"><i class="fa-solid fa-clipboard-question"></i> 풀기 전 설문</span>
-                        <select id="quiz-editor-survey" class="form-control quiz-survey-select staff-only hidden" aria-label="풀기 전 설문"></select>
-                        <span id="quiz-editor-survey-note" class="quiz-source-current">설문 없음</span>
-                        <span class="quiz-form-spacer"></span>
-                        <button type="button" id="btn-quiz-survey-manage" class="btn btn-sm btn-outline"><i class="fa-solid fa-list"></i> 설문 관리</button>
                     </div>
                     <div class="quiz-source-bar">
                         <span class="quiz-source-title"><i class="fa-brands fa-google-drive"></i> 근거 자료</span>
@@ -2704,6 +2696,8 @@
                                 <div id="quiz-deploy-picked-list" class="quiz-picked-list"></div>
                                 <div class="quiz-summary-box quiz-summary-picked" id="quiz-deploy-picked">학생을 골라 주세요</div>
                                 <button type="button" id="btn-quiz-clear-picked" class="btn btn-sm btn-outline quiz-clear-btn">선택 비우기</button>
+                                <label class="quiz-label" for="quiz-deploy-survey">풀기 전 설문</label>
+                                <select id="quiz-deploy-survey" class="form-control"></select>
                                 <label class="quiz-label" for="quiz-deploy-minutes">닫는 때</label>
                                 <select id="quiz-deploy-minutes" class="form-control">
                                     <option value="10">10분 뒤</option>
@@ -3578,7 +3572,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261219-quiz-survey4"></script>
+    <script src="/static/js/quiz_admin.js?v=20261219-quiz-survey6"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>
