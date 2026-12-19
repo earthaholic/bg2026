@@ -542,3 +542,10 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 같은 학생은 `StudentRowId`로, 익명 응답은 이름으로 맞춥니다. 두 링크가 같은 설문 버전일 때만 학생별 변화를 세고, 다르면 분포만 보여 줍니다.
 - 화면은 설문 누적 결과의 `#quiz-survey-compare-card`이며 `읽기 전`·`읽기 후` 선택 후 `비교하기`로 다시 조회합니다.
 - 검증: `tests/test_quiz_survey.py`의 `test_comparison_shows_what_changed`, `node --test tests/test_quiz_survey_ui.js`.
+
+## 문제지·설문 선택지 칸
+- 편집기에서 보기·항목·선택지는 글자 한 칸에 하나씩 적습니다(`quiz_admin.js`의 `optionList()`). Enter는 다음 칸, 비어 있는 칸에서 Backspace는 그 칸 지우기, 여러 줄 붙여넣기는 줄마다 칸으로 나눠 담습니다.
+- 객관식 정답은 보기 칸 왼쪽 라디오로 고르고, 순서 배열 항목은 ↑↓로 자리를 옮깁니다. 짝 연결은 왼쪽·오른쪽 두 칸을 씁니다.
+- 빈칸 채우기의 정답 칸은 문제의 `___` 수만큼 만들며, 문제를 고쳐 빈칸 수가 바뀌면 정답 칸을 다시 맞추고 적은 값은 유지합니다.
+- 저장은 기존 `options` 배열을 그대로 보내므로 서버 검증·초안 가져오기·결과 화면은 바뀌지 않습니다.
+- 검증: `node --test tests/test_quiz_option_fields_ui.js`.

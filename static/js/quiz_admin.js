@@ -474,60 +474,407 @@
         renderPreview(state.draft);
     }
 
+    /* ----------------------------------------- 선택지 칸 (한 칸에 보기 하나)
+       보기를 구글 폼처럼 칸으로 나눠 적는다. Enter는 다음 칸, 비어 있는 칸에서
+       Backspace는 그 칸 지우기, 여러 줄 붙여넣기는 줄마다 칸으로 나눠 담는다. */
+
+    var optionListSeq = 0;
+
+    function optionList(host, config) {
+        var settings = Object.assign({
+            kind: 'single',
+            items: [],
+            answerIndex: 0,
+            min: 1,
+            startRows: 1,
+            max: 20,
+            addLabel: '선택지 추가',
+            placeholder: '보기',
+            rightPlaceholder: '오른쪽',
+            onChange: null
+        }, config || {});
+        var radioName = 'quiz-option-answer-' + (++optionListSeq);
+        var rows = make('div', 'quiz-option-rows');
+        var addButton = make('button', 'btn btn-sm btn-outline quiz-option-add', '+ ' + settings.addLabel);
+        addButton.type = 'button';
+        host.classList.add('quiz-option-list');
+        host.setAttribute('data-kind', settings.kind);
+        host.appendChild(rows);
+        host.appendChild(addButton);
+
+        function nodes() {
+            return Array.prototype.slice.call(rows.querySelectorAll('.quiz-option-row'));
+        }
+
+        function field(row, part) {
+            if (!row) return null;
+            return row.querySelector(part === 'right' ? '.quiz-option-right' : '.quiz-option-input');
+        }
+
+        function renumber() {
+            var list = nodes();
+            list.forEach(function (row, index) {
+                var no = row.querySelector('.quiz-option-no');
+                if (no) no.textContent = String(index + 1);
+                var removeButton = row.querySelector('.quiz-option-remove');
+                if (removeButton) removeButton.disabled = list.length <= settings.min;
+                var up = row.querySelector('.quiz-option-up');
+                if (up) up.disabled = index === 0;
+                var down = row.querySelector('.quiz-option-down');
+                if (down) down.disabled = index === list.length - 1;
+            });
+            addButton.disabled = list.length >= settings.max;
+        }
+
+        function read() {
+            var filled = [];
+            var answer = 0;
+            nodes().forEach(function (row) {
+                var text = String((field(row) || {}).value || '').trim();
+                var right = String((field(row, 'right') || {}).value || '').trim();
+                if (!text && !right) return;
+                var radio = row.querySelector('.quiz-option-radio');
+                if (radio && radio.checked) answer = filled.length;
+                filled.push({ text: text, right: right });
+            });
+            return { rows: filled, answer: answer };
+        }
+
+        function changed() {
+            renumber();
+            if (settings.onChange) settings.onChange(read());
+        }
+
+        function buildRow(item) {
+            var number = nodes().length + 1;
+            var row = make('div', 'quiz-option-row');
+            row.setAttribute('data-kind', settings.kind);
+            if (settings.kind === 'order') row.appendChild(make('span', 'quiz-option-no', ''));
+            if (settings.kind === 'answer') {
+                var radio = make('input', 'quiz-option-radio');
+                radio.type = 'radio';
+                radio.name = radioName;
+                radio.setAttribute('aria-label', number + '번 보기를 정답으로');
+                row.appendChild(radio);
+            }
+            var text = make('input', 'form-control quiz-option-input');
+            text.type = 'text';
+            text.maxLength = 200;
+            text.value = (item && item.text) || '';
+            text.placeholder = settings.kind === 'pair' ? '왼쪽' : settings.placeholder;
+            text.setAttribute('aria-label', (settings.kind === 'pair' ? '왼쪽' : settings.placeholder) + ' ' + number);
+            row.appendChild(text);
+            if (settings.kind === 'pair') {
+                row.appendChild(make('span', 'quiz-option-arrow', '→'));
+                var rightField = make('input', 'form-control quiz-option-right');
+                rightField.type = 'text';
+                rightField.maxLength = 200;
+                rightField.value = (item && item.right) || '';
+                rightField.placeholder = settings.rightPlaceholder;
+                rightField.setAttribute('aria-label', '오른쪽 ' + number);
+                row.appendChild(rightField);
+            }
+            if (settings.kind === 'order') {
+                var up = make('button', 'btn btn-sm btn-outline quiz-option-move quiz-option-up', '↑');
+                up.type = 'button';
+                up.setAttribute('aria-label', number + '번 항목 위로 옮기기');
+                row.appendChild(up);
+                var down = make('button', 'btn btn-sm btn-outline quiz-option-move quiz-option-down', '↓');
+                down.type = 'button';
+                down.setAttribute('aria-label', number + '번 항목 아래로 옮기기');
+                row.appendChild(down);
+            }
+            var removeButton = make('button', 'btn btn-sm btn-outline quiz-option-remove', '✕');
+            removeButton.type = 'button';
+            removeButton.setAttribute('aria-label', number + '번 칸 지우기');
+            row.appendChild(removeButton);
+            return row;
+        }
+
+        function addRow(item, afterRow) {
+            if (nodes().length >= settings.max) return null;
+            var row = buildRow(item || {});
+            if (afterRow && afterRow.parentNode === rows) rows.insertBefore(row, afterRow.nextSibling);
+            else rows.appendChild(row);
+            return row;
+        }
+
+        function removeRow(row) {
+            var list = nodes();
+            if (!row || list.length <= settings.min) return;
+            var index = list.indexOf(row);
+            var neighbor = list[index - 1] || list[index + 1] || null;
+            row.remove();
+            changed();
+            var target = neighbor ? (field(neighbor) || field(neighbor, 'right')) : null;
+            if (target) target.focus();
+        }
+
+        function rowIsEmpty(row) {
+            return !String((field(row) || {}).value || '').trim()
+                && !String((field(row, 'right') || {}).value || '').trim();
+        }
+
+        addButton.addEventListener('click', function () {
+            var created = addRow(null, null);
+            if (!created) return;
+            changed();
+            var target = field(created) || field(created, 'right');
+            if (target) target.focus();
+        });
+
+        rows.addEventListener('click', function (event) {
+            var target = event.target;
+            if (!target.classList) return;
+            if (target.classList.contains('quiz-option-remove')) {
+                removeRow(target.closest('.quiz-option-row'));
+            } else if (target.classList.contains('quiz-option-up') || target.classList.contains('quiz-option-down')) {
+                var row = target.closest('.quiz-option-row');
+                if (!row) return;
+                if (target.classList.contains('quiz-option-up')) {
+                    if (row.previousElementSibling) rows.insertBefore(row, row.previousElementSibling);
+                } else if (row.nextElementSibling) {
+                    rows.insertBefore(row.nextElementSibling, row);
+                }
+                changed();
+                var moved = field(row) || field(row, 'right');
+                if (moved) moved.focus();
+            }
+        });
+
+        rows.addEventListener('input', function (event) {
+            if (!event.target.classList || !event.target.classList.contains('form-control')) return;
+            if (settings.onChange) settings.onChange(read());
+        });
+
+        rows.addEventListener('change', function (event) {
+            if (event.target.classList && event.target.classList.contains('quiz-option-radio')) changed();
+        });
+
+        rows.addEventListener('keydown', function (event) {
+            var target = event.target;
+            if (!target.classList || !target.classList.contains('form-control')) return;
+            var row = target.closest('.quiz-option-row');
+            var list = nodes();
+            var position = list.indexOf(row);
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                if (position === list.length - 1) {
+                    var created = addRow(null, row);
+                    if (created) {
+                        changed();
+                        var next = field(created) || field(created, 'right');
+                        if (next) next.focus();
+                    }
+                } else if (list[position + 1]) {
+                    var following = field(list[position + 1]) || field(list[position + 1], 'right');
+                    if (following) following.focus();
+                }
+            } else if (event.key === 'Backspace' && position >= 0 && list.length > settings.min && rowIsEmpty(row)) {
+                event.preventDefault();
+                removeRow(row);
+            }
+        });
+
+        rows.addEventListener('paste', function (event) {
+            var data = event.clipboardData || window.clipboardData;
+            if (!data || typeof data.getData !== 'function') return;
+            var text = data.getData('text') || '';
+            if (text.indexOf('\n') === -1) return;
+            var target = event.target;
+            if (!target.classList || !target.classList.contains('form-control')) return;
+            event.preventDefault();
+            var lines = text.replace(/\r\n?/g, '\n').split('\n')
+                .map(function (line) { return line.replace(/^[\s>*•·\-0-9.()①-⑳]+/, '').trim(); })
+                .filter(Boolean);
+            if (!lines.length) return;
+            var anchor = target.closest('.quiz-option-row');
+            var first = true;
+            lines.forEach(function (line) {
+                var pieces = settings.kind === 'pair' ? line.split(/\s*(?:\||=>|=|→)\s*/) : [line];
+                var item = settings.kind === 'pair'
+                    ? { text: (pieces[0] || '').trim(), right: (pieces[1] || '').trim() }
+                    : { text: line };
+                if (first && anchor && rowIsEmpty(anchor)) {
+                    field(anchor).value = item.text;
+                    if (settings.kind === 'pair' && field(anchor, 'right')) {
+                        field(anchor, 'right').value = item.right;
+                    }
+                } else {
+                    var created = addRow(item, anchor);
+                    if (created) anchor = created;
+                }
+                first = false;
+            });
+            changed();
+        });
+
+        var initial = (settings.items || []).map(function (item) {
+            if (typeof item === 'string') return { text: item, right: '' };
+            return { text: (item && item.text) || '', right: (item && item.right) || '' };
+        });
+        var wanted = Math.max(settings.min, Math.min(settings.max, settings.startRows || settings.min));
+        while (initial.length < wanted) initial.push({ text: '', right: '' });
+        initial.forEach(function (item) { addRow(item, null); });
+        if (settings.kind === 'answer') {
+            var radios = rows.querySelectorAll('.quiz-option-radio');
+            var pick = Math.min(Math.max(0, Number(settings.answerIndex) || 0), Math.max(0, radios.length - 1));
+            if (radios[pick]) radios[pick].checked = true;
+        }
+        renumber();
+
+        host.quizOptionList = { read: read, nodes: nodes };
+        return host.quizOptionList;
+    }
+
+    function readOptionList(hostId) {
+        var host = el(hostId);
+        if (host && host.quizOptionList) return host.quizOptionList.read();
+        return { rows: [], answer: 0 };
+    }
+
+    function optionField(parent, label, hint, config) {
+        var wrap = make('div', 'quiz-type-field');
+        wrap.appendChild(make('label', 'quiz-label', label));
+        var host = make('div');
+        if (config && config.id) host.id = config.id;
+        wrap.appendChild(host);
+        if (hint) wrap.appendChild(make('p', 'quiz-foot-note', hint));
+        parent.appendChild(wrap);
+        optionList(host, config);
+        return host;
+    }
+
+    /* 빈칸 채우기: 문제의 ___ 수만큼 정답 칸을 만든다. */
+    function renderBlankAnswers(host, prompt, answers) {
+        var count = Math.max(0, String(prompt || '').split('___').length - 1);
+        var values = answers || [];
+        host.innerHTML = '';
+        host.classList.add('quiz-blank-answers');
+        if (!count) {
+            host.appendChild(make('p', 'quiz-foot-note', '문제에 ___ 를 넣으면 빈칸마다 정답 칸이 생깁니다.'));
+            return;
+        }
+        for (var index = 0; index < count; index += 1) {
+            var row = make('div', 'quiz-blank-answer-row');
+            row.appendChild(make('span', 'quiz-blank-answer-label', (index + 1) + '번 빈칸'));
+            var input = make('input', 'form-control quiz-blank-answer-input');
+            input.type = 'text';
+            input.maxLength = 200;
+            input.value = values[index] || '';
+            input.placeholder = '정답';
+            input.setAttribute('aria-label', (index + 1) + '번 빈칸 정답');
+            row.appendChild(input);
+            host.appendChild(row);
+        }
+    }
+
+    function blankAnswerValues() {
+        var host = el('quiz-blank-answer');
+        if (!host) return [];
+        return Array.prototype.map.call(host.querySelectorAll('.quiz-blank-answer-input'), function (node) {
+            return String(node.value || '').trim();
+        });
+    }
+
+    /* 문제를 고칠 때 빈칸 수가 달라지면 정답 칸을 다시 맞춘다. 적은 값은 그대로 둔다. */
+    function syncBlankAnswers() {
+        var host = el('quiz-blank-answer');
+        if (!host) return;
+        renderBlankAnswers(host, el('quiz-field-prompt').value, blankAnswerValues());
+    }
+
     function renderTypeFields(question) {
         var box = el('quiz-type-fields');
         box.innerHTML = '';
         var type = el('quiz-field-type').value;
-
-        function addField(label, node, hint) {
-            var wrap = make('div', 'quiz-type-field');
-            var labelNode = make('label', 'quiz-label', label);
-            wrap.appendChild(labelNode);
-            wrap.appendChild(node);
-            if (hint) wrap.appendChild(make('p', 'quiz-foot-note', hint));
-            box.appendChild(wrap);
-            return node;
-        }
+        var options = (question && question.options) || [];
+        var answer = (question && question.answer) || [];
+        var refresh = function () { renderPreview(currentQuestionDraft()); };
 
         if (type === 'choice') {
-            var options = addField('보기 (한 줄에 하나)', make('textarea', 'form-control'), '정답은 아래에서 고릅니다.');
-            options.rows = 4;
-            options.value = (question.options || []).join('\n');
-            options.id = 'quiz-choice-options';
-            var select = make('select', 'form-control');
-            select.id = 'quiz-choice-answer';
-            var current = Number((question.answer || [])[0] || 0);
-            (question.options || ['1', '2', '3', '4']).forEach(function (item, index) {
-                var option = make('option', null, (index + 1) + '. ' + item);
-                option.value = String(index);
-                if (index === current) option.selected = true;
-                select.appendChild(option);
+            optionField(box, '보기', '정답은 보기 왼쪽의 동그라미로 고릅니다.', {
+                id: 'quiz-choice-options',
+                kind: 'answer',
+                items: options,
+                answerIndex: Number(answer[0] || 0),
+                min: 2,
+                startRows: 4,
+                addLabel: '보기 추가',
+                placeholder: '보기',
+                onChange: refresh
             });
-            addField('정답', select);
         } else if (type === 'match') {
-            var pairs = addField('짝 (왼쪽 | 오른쪽, 한 줄에 하나)', make('textarea', 'form-control'),
-                '왼쪽 항목 순서대로 오른쪽 정답을 적습니다.');
-            pairs.rows = 4;
-            pairs.id = 'quiz-match-pairs';
-            var left = question.options || [];
-            var right = question.answer || [];
-            pairs.value = left.map(function (item, index) { return item + ' | ' + (right[index] || ''); }).join('\n');
+            optionField(box, '짝', '왼쪽에 낱말, 오른쪽에 이어질 답을 적습니다. 적은 차례가 그대로 정답입니다.', {
+                id: 'quiz-match-pairs',
+                kind: 'pair',
+                items: options.map(function (item, index) {
+                    return { text: item, right: answer[index] || '' };
+                }),
+                min: 2,
+                startRows: 2,
+                addLabel: '짝 추가',
+                placeholder: '왼쪽',
+                rightPlaceholder: '오른쪽',
+                onChange: refresh
+            });
         } else if (type === 'blank') {
-            var words = addField('보기 낱말 (한 줄에 하나)', make('textarea', 'form-control'));
-            words.rows = 3;
-            words.id = 'quiz-blank-words';
-            words.value = (question.options || []).join('\n');
-            var answer = addField('정답 (빈칸 순서대로, 한 줄에 하나)', make('textarea', 'form-control'));
-            answer.rows = 3;
-            answer.id = 'quiz-blank-answer';
-            answer.value = (question.answer || []).join('\n');
+            optionField(box, '보기 낱말', '학생이 눌러서 빈칸을 채우는 낱말입니다.', {
+                id: 'quiz-blank-words',
+                kind: 'single',
+                items: options,
+                min: 1,
+                startRows: 2,
+                addLabel: '낱말 추가',
+                placeholder: '낱말'
+            });
+            var answerWrap = make('div', 'quiz-type-field');
+            answerWrap.appendChild(make('label', 'quiz-label', '정답 (빈칸 순서대로)'));
+            var answerHost = make('div');
+            answerHost.id = 'quiz-blank-answer';
+            answerWrap.appendChild(answerHost);
+            answerWrap.appendChild(make('p', 'quiz-foot-note', '문제의 ___ 하나에 정답 칸 하나가 생깁니다.'));
+            box.appendChild(answerWrap);
+            renderBlankAnswers(answerHost, el('quiz-field-prompt').value, answer);
         } else if (type === 'order') {
-            var items = addField('항목 (정답 순서대로, 한 줄에 하나)', make('textarea', 'form-control'),
-                '학생 화면에는 순서를 섞어서 보여 줍니다.');
-            items.rows = 4;
-            items.id = 'quiz-order-items';
-            items.value = (question.options || []).join('\n');
+            optionField(box, '항목', '위에서부터 정답 순서입니다. 학생 화면에는 순서를 섞어서 보여 줍니다.', {
+                id: 'quiz-order-items',
+                kind: 'order',
+                items: options,
+                min: 2,
+                startRows: 3,
+                addLabel: '항목 추가',
+                placeholder: '항목'
+            });
         }
+    }
+
+    function currentQuestionDraft() {
+        var type = el('quiz-field-type').value;
+        var hostId = type === 'choice' ? 'quiz-choice-options'
+            : type === 'match' ? 'quiz-match-pairs'
+                : type === 'blank' ? 'quiz-blank-words' : 'quiz-order-items';
+        var list = readOptionList(hostId);
+        var options = [];
+        var answer = [];
+        if (type === 'match') {
+            list.rows.forEach(function (row) {
+                options.push(row.text);
+                answer.push(row.right);
+            });
+        } else if (type === 'choice') {
+            options = list.rows.map(function (row) { return row.text; }).filter(Boolean);
+            answer = [String(list.answer)];
+        } else {
+            options = list.rows.map(function (row) { return row.text; }).filter(Boolean);
+        }
+        return {
+            type: type,
+            type_label: el('quiz-field-type').selectedOptions[0].textContent,
+            prompt: el('quiz-field-prompt').value,
+            options: options,
+            answer: answer
+        };
     }
 
     function collectQuestion() {
@@ -541,40 +888,44 @@
             sample_answer: el('quiz-field-sample').value.trim(),
             explanation: el('quiz-field-explain').value.trim()
         };
+        var list;
         if (type === 'blank') {
             var parts = prompt.split('___');
             if (parts.length < 2) {
                 throw new Error("빈칸 문항은 문제에 '___'를 넣어 빈칸 위치를 표시해 주세요.");
             }
-            var words = splitLines('quiz-blank-words');
-            var answers = splitLines('quiz-blank-answer');
+            list = readOptionList('quiz-blank-words');
+            var answers = blankAnswerValues();
             if (answers.length !== parts.length - 1) {
                 throw new Error('빈칸은 ' + (parts.length - 1) + '개인데 정답이 ' + answers.length + '개입니다.');
             }
-            payload.options = words;
+            answers.forEach(function (value, index) {
+                if (!value) throw new Error((index + 1) + '번 빈칸의 정답을 적어 주세요.');
+            });
+            payload.options = list.rows.map(function (row) { return row.text; });
+            if (!payload.options.length) throw new Error('보기 낱말을 하나 이상 적어 주세요.');
             payload.answer = answers;
         } else if (type === 'choice') {
-            payload.options = splitLines('quiz-choice-options');
-            payload.answer = [String(Number((el('quiz-choice-answer') || {}).value || 0))];
+            list = readOptionList('quiz-choice-options');
+            payload.options = list.rows.map(function (row) { return row.text; });
+            if (payload.options.length < 2) throw new Error('보기를 두 개 이상 적어 주세요.');
+            payload.answer = [String(list.answer)];
         } else if (type === 'match') {
-            var lines = splitLines('quiz-match-pairs');
-            payload.options = [];
-            payload.answer = [];
-            lines.forEach(function (line) {
-                var pieces = line.split('|');
-                payload.options.push((pieces[0] || '').trim());
-                payload.answer.push((pieces[1] || '').trim());
+            list = readOptionList('quiz-match-pairs');
+            list.rows.forEach(function (row, index) {
+                if (!row.text || !row.right) {
+                    throw new Error((index + 1) + '번째 짝의 ' + (row.text ? '오른쪽 답' : '왼쪽 낱말') + '을 적어 주세요.');
+                }
+                payload.options.push(row.text);
+                payload.answer.push(row.right);
             });
+            if (payload.options.length < 2) throw new Error('짝을 두 개 이상 적어 주세요.');
         } else if (type === 'order') {
-            payload.options = splitLines('quiz-order-items');
+            list = readOptionList('quiz-order-items');
+            payload.options = list.rows.map(function (row) { return row.text; });
+            if (payload.options.length < 2) throw new Error('항목을 두 개 이상 적어 주세요.');
         }
         return payload;
-    }
-
-    function splitLines(id) {
-        var node = el(id);
-        if (!node) return [];
-        return String(node.value || '').split('\n').map(function (line) { return line.trim(); }).filter(Boolean);
     }
 
     function saveQuestion() {
@@ -2009,13 +2360,8 @@
             renderTypeFields(draft);
         });
         el('quiz-field-prompt').addEventListener('input', function () {
-            renderPreview({
-                type: el('quiz-field-type').value,
-                type_label: el('quiz-field-type').selectedOptions[0].textContent,
-                prompt: el('quiz-field-prompt').value,
-                options: splitLines('quiz-choice-options').length ? splitLines('quiz-choice-options') : splitLines('quiz-order-items'),
-                answer: []
-            });
+            syncBlankAnswers();
+            renderPreview(currentQuestionDraft());
         });
         el('btn-quiz-save-question').addEventListener('click', saveQuestion);
         el('btn-quiz-delete-question').addEventListener('click', deleteQuestion);
@@ -2159,26 +2505,14 @@
         if (surveyAdd) surveyAdd.addEventListener('click', startNewSurveyQuestion);
         var surveyType = el('quiz-survey-field-type');
         if (surveyType) surveyType.addEventListener('change', function () {
-            renderSurveyTypeFields({ type: surveyType.value, options: [] });
-            renderSurveyPreview({
-                type: surveyType.value,
-                type_label: surveyType.selectedOptions[0].textContent,
-                prompt: el('quiz-survey-field-prompt').value,
-                options: splitLines('quiz-survey-choice-options'),
-                scale_min_label: (el('quiz-survey-scale-min') || {}).value,
-                scale_max_label: (el('quiz-survey-scale-max') || {}).value
-            });
+            // 선택형끼리 옮겨 다녀도 적어 둔 선택지를 잃지 않는다.
+            var keptOptions = readOptionList('quiz-survey-choice-options').rows.map(function (row) { return row.text; });
+            renderSurveyTypeFields({ type: surveyType.value, options: keptOptions });
+            renderSurveyPreview(currentSurveyDraft());
         });
         var surveyPrompt = el('quiz-survey-field-prompt');
         if (surveyPrompt) surveyPrompt.addEventListener('input', function () {
-            renderSurveyPreview({
-                type: el('quiz-survey-field-type').value,
-                type_label: el('quiz-survey-field-type').selectedOptions[0].textContent,
-                prompt: surveyPrompt.value,
-                options: splitLines('quiz-survey-choice-options'),
-                scale_min_label: (el('quiz-survey-scale-min') || {}).value,
-                scale_max_label: (el('quiz-survey-scale-max') || {}).value
-            });
+            renderSurveyPreview(currentSurveyDraft());
         });
         var surveySaveQuestion = el('btn-quiz-survey-save-question');
         if (surveySaveQuestion) surveySaveQuestion.addEventListener('click', saveSurveyQuestion);
@@ -2413,10 +2747,16 @@
         }
 
         if (type === 'choice' || type === 'multi') {
-            var options = addField('보기 (한 줄에 하나)', make('textarea', 'form-control'));
-            options.rows = 4;
-            options.id = 'quiz-survey-choice-options';
-            options.value = ((question && question.options) || []).join('\n');
+            optionField(box, '선택지', '학생에게 보여 줄 선택지입니다. 두 개 이상 적어 주세요.', {
+                id: 'quiz-survey-choice-options',
+                kind: 'single',
+                items: (question && question.options) || [],
+                min: 2,
+                startRows: 3,
+                addLabel: '선택지 추가',
+                placeholder: '선택지',
+                onChange: function () { renderSurveyPreview(currentSurveyDraft()); }
+            });
         } else if (type === 'scale') {
             var minLabel = addField('1 옆에 쓸 말', make('input', 'form-control'));
             minLabel.id = 'quiz-survey-scale-min';
@@ -2444,12 +2784,23 @@
             is_required: !!el('quiz-survey-field-required').checked
         };
         if (type === 'choice' || type === 'multi') {
-            payload.options = splitLines('quiz-survey-choice-options');
+            payload.options = readOptionList('quiz-survey-choice-options').rows.map(function (row) { return row.text; });
         } else if (type === 'scale') {
             payload.scale_min_label = (el('quiz-survey-scale-min') || {}).value || '';
             payload.scale_max_label = (el('quiz-survey-scale-max') || {}).value || '';
         }
         return payload;
+    }
+
+    function currentSurveyDraft() {
+        return {
+            type: el('quiz-survey-field-type').value,
+            type_label: el('quiz-survey-field-type').selectedOptions[0].textContent,
+            prompt: el('quiz-survey-field-prompt').value,
+            options: readOptionList('quiz-survey-choice-options').rows.map(function (row) { return row.text; }),
+            scale_min_label: (el('quiz-survey-scale-min') || {}).value,
+            scale_max_label: (el('quiz-survey-scale-max') || {}).value
+        };
     }
 
     function saveSurveyQuestion() {

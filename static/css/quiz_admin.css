@@ -45,6 +45,22 @@
 .quiz-label { display: block; margin: .8rem 0 .35rem; font-size: .72rem; font-weight: 600; color: var(--text-muted); }
 .quiz-type-field { margin-top: .4rem; }
 .quiz-type-fields textarea { resize: vertical; }
+
+/* 선택지 칸: 한 칸에 보기 하나 (구글 폼과 같은 모양) */
+.quiz-option-list { display: flex; flex-direction: column; gap: .35rem; }
+.quiz-option-rows { display: flex; flex-direction: column; gap: .35rem; }
+.quiz-option-row { display: flex; align-items: center; gap: .4rem; }
+.quiz-option-row .form-control { flex: 1; min-width: 0; width: auto; }
+.quiz-option-no { flex: none; width: 16px; text-align: right; font-size: .68rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.quiz-option-radio { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.quiz-option-arrow { flex: none; font-size: .72rem; color: var(--text-dim); }
+.quiz-option-remove, .quiz-option-move { flex: none; padding: .15rem .5rem; line-height: 1.2; color: var(--text-muted); }
+.quiz-option-remove:disabled, .quiz-option-move:disabled { opacity: .35; cursor: default; }
+.quiz-option-add { align-self: flex-start; margin-top: .1rem; }
+.quiz-blank-answers { display: flex; flex-direction: column; gap: .35rem; }
+.quiz-blank-answer-row { display: flex; align-items: center; gap: .4rem; }
+.quiz-blank-answer-label { flex: none; width: 52px; font-size: .68rem; color: var(--text-dim); }
+.quiz-blank-answer-row .form-control { flex: 1; min-width: 0; width: auto; }
 .quiz-form-actions { display: flex; align-items: center; gap: .4rem; margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--border-color); }
 .quiz-form-spacer { flex: 1; }
 .quiz-danger { color: var(--danger); border: 1px solid rgba(239, 68, 68, .35); }
