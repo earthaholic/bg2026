@@ -243,8 +243,11 @@
     /* 익명 링크는 이름 한 칸만 묻는다. 시험 일자는 오늘로 남긴다. */
     function renderOneName() {
         var quiz = state.quiz;
+        // 문제지 이름은 배너가 있든 없든 늘 화면 맨 위에 둔다. 이름 칸만 가운데에 놓는다.
+        var head = make('div', 'quiz-set-head');
+        head.appendChild(make('div', 'q-set-name', quiz.title || '문제지'));
+        root.appendChild(head);
         var main = make('div', 'quiz-main quiz-enter');
-        main.appendChild(make('div', 'q-set-name', quiz.title || '문제지'));
         main.appendChild(make('div', 'q-ask-one', '이름을 적어 주세요'));
         main.appendChild(namePiece());
         if (!quiz.open) {

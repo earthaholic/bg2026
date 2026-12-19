@@ -41,3 +41,10 @@ test('학생 첫 화면 위에 배너를 건다', () => {
     assert.match(quizCss, /\.quiz-banner \{/);
     assert.match(quizCss, /\.quiz-banner img \{[^}]*object-fit: cover;/);
 });
+
+test('배너가 없어도 문제지 이름은 맨 위에 둔다', () => {
+    // 배너가 있을 때와 없을 때 이름 칸의 자리만 달라지고, 문제지 이름은 늘 상단에 붙어 있다.
+    assert.match(player, /var head = make\('div', 'quiz-set-head'\);/);
+    assert.match(player, /root\.appendChild\(head\);\n\s+var main = make\('div', 'quiz-main quiz-enter'\);/);
+    assert.match(quizCss, /\.quiz-set-head \{ flex: none;/);
+});
