@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261206-quiz22">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-window">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2421,12 +2421,19 @@
                             </span>
                             <input type="text" id="quiz-editor-level" class="form-control quiz-level-input" maxlength="30" placeholder="레벨" aria-label="레벨">
                             <select id="quiz-editor-time-limit" class="form-control quiz-time-select" aria-label="풀이 시간">
+                                <option value="1">풀이 1분</option>
+                                <option value="2">풀이 2분</option>
                                 <option value="3">풀이 3분</option>
                                 <option value="5" selected>풀이 5분</option>
                                 <option value="10">풀이 10분</option>
                                 <option value="15">풀이 15분</option>
                                 <option value="20">풀이 20분</option>
                                 <option value="30">풀이 30분</option>
+                                <option value="40">풀이 40분</option>
+                                <option value="45">풀이 45분</option>
+                                <option value="60">풀이 60분</option>
+                                <option value="90">풀이 90분</option>
+                                <option value="120">풀이 120분</option>
                             </select>
                         </div>
                         <span id="quiz-editor-status" class="quiz-save-status"></span>
@@ -2540,7 +2547,17 @@
                                     <option value="15">15분 뒤</option>
                                     <option value="20" selected>20분 뒤</option>
                                     <option value="30">30분 뒤</option>
+                                    <option value="60">1시간 뒤</option>
+                                    <option value="90">1시간 30분 뒤</option>
+                                    <option value="120">2시간 뒤</option>
+                                    <option value="180">3시간 뒤</option>
+                                    <option value="360">6시간 뒤</option>
+                                    <option value="720">12시간 뒤</option>
+                                    <option value="1440">하루 뒤</option>
+                                    <option value="4320">3일 뒤</option>
+                                    <option value="10080">일주일 뒤</option>
                                 </select>
+                                <p id="quiz-deploy-close-hint" class="quiz-foot-note quiz-close-hint"></p>
                                 <button type="button" id="btn-quiz-start-deploy" class="btn btn-primary quiz-start-btn">시작하고 QR 띄우기</button>
                                 <p class="quiz-foot-note">학생은 로그인 없이 QR로 들어와 자기 이름을 고릅니다. 링크는 고른 학생 이름만 보입니다. 시간이 지나면 자동으로 닫힙니다.</p>
                                 <div class="quiz-open-box">
@@ -3387,7 +3404,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261206-quiz22"></script>
+    <script src="/static/js/quiz_admin.js?v=20261219-quiz-window"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

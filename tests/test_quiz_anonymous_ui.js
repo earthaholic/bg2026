@@ -82,7 +82,7 @@ test('학생 상세는 연결한 익명 시험 기록을 보여 준다', () => {
 });
 
 test('풀이 화면 자산 버전이 갱신되어 있다', () => {
-    assert.match(solve, /quiz_player\.js\?v=20261205-quiz-anon/);
-    assert.match(solve, /quiz\.css\?v=20261205-quiz-anon/);
+    assert.match(solve, /quiz_player\.js\?v=20261219-quiz-window/);
+    assert.match(solve, /quiz\.css\?v=20261219-quiz-window/);
     assert.match(template, /app\.js\?v=20261205-quiz-anon/);
 });

@@ -40,6 +40,10 @@ LINK_CONFIRMATION = '익명 시험 기록 연결'
 UNLINK_CONFIRMATION = '익명 시험 기록 연결 해제'
 MAX_ANSWER_LENGTH = 2000
 DEFAULT_MINUTES = 20
+# 링크를 열어 두는 시간(닫는 때). 5분부터 7일까지 고를 수 있다.
+MIN_OPEN_MINUTES = 5
+MAX_OPEN_MINUTES = 60 * 24 * 7
+DEFAULT_OPEN_MINUTES = DEFAULT_MINUTES
 DAY_CODES = ('MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN')
 DAY_NAMES = ('월', '화', '수', '목', '금', '토', '일')
 
@@ -273,6 +277,14 @@ def _as_int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _normalize_open_minutes(value: Any, default: int = DEFAULT_OPEN_MINUTES) -> int:
+    """링크를 열어 두는 시간(분). 5분~7일 사이로 다듬고, 빈 값은 기본값을 쓴다."""
+    minutes = _as_int(value, default)
+    if minutes <= 0:
+        return default
+    return max(MIN_OPEN_MINUTES, min(MAX_OPEN_MINUTES, minutes))
 
 
 def _question_row(row) -> Dict[str, Any]:
@@ -1367,7 +1379,7 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
         questions = _question_rows(conn, set_id)
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
-        minutes = payload.minutes if payload.minutes in (5, 10, 15, 20, 30, 40, 60) else DEFAULT_MINUTES
+        minutes = _normalize_open_minutes(payload.minutes)
         class_row = _class_row(conn, payload.class_id) if payload.class_id else None
         if payload.class_id and not class_row:
             raise HTTPException(status_code=404, detail='수업을 찾을 수 없습니다.')
@@ -1455,7 +1467,7 @@ def start_preview(set_id: int, request: Request, minutes: int = 120,
         questions = _question_rows(conn, set_id)
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 풀어 볼 수 없습니다.')
-        minutes = max(5, min(600, _as_int(minutes, 120)))
+        minutes = _normalize_open_minutes(minutes, default=120)
         version = ensure_quiz_version(conn, set_id, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
@@ -1500,7 +1512,7 @@ def deploy_open_quiz(set_id: int, payload: DeployRequest, request: Request,
         questions = _question_rows(conn, set_id)
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
-        minutes = payload.minutes if payload.minutes in (10, 20, 30, 60, 120, 240) else 60
+        minutes = _normalize_open_minutes(payload.minutes, default=60)
         version = ensure_quiz_version(conn, set_id, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)

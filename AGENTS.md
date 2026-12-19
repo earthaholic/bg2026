@@ -494,10 +494,16 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 검증: `tests/test_quiz.py`(`test_points_are_ignored_and_score_counts_questions`), `tests/test_quiz_feedback.py`(`test_points_are_not_kept`, `test_startup_resets_leftover_points`).
 
 ## 문제지 풀이 제한 시간
-- 문제지마다 모든 문항에 하나의 풀이 시간을 둔다(`QuizSets.TimeLimitMinutes`, 기본 5분, 1~120분). 편집기 헤더의 `풀이 N분` 선택(`#quiz-editor-time-limit`)으로 정하고, 배포할 때 `QuizDeployments.TimeLimitMinutes`에 복사된다. 테스트 풀기(`preview`)는 제한하지 않는다(0).
+- 문제지마다 모든 문항에 하나의 풀이 시간을 둔다(`QuizSets.TimeLimitMinutes`, 기본 5분, 1~120분). 편집기 헤더의 `풀이 N분` 선택(`#quiz-editor-time-limit`, 1·2·3·5·10·15·20·30·40·45·60·90·120분)으로 정하고, 배포할 때 `QuizDeployments.TimeLimitMinutes`에 복사된다. 테스트 풀기(`preview`)는 제한하지 않는다(0).
 - 학생이 `시작하기`를 누르면 `POST /api/quiz/{token}/start`가 `QuizAttemptStarts`(DeploymentId·IdentityKey·StartedAt)에 시작 시각을 남기고 `remaining_sec`을 준다. 새로고침·재시작해도 처음 시작 시각을 다시 쓰므로 시간이 늘지 않는다. 이미 낸 응답이면 409, 시간이 지났으면 `expired`로 시작을 막는다.
-- 학생 화면은 상단바에 남은 시간(`#quiz-timer`, 1분 이하 `.low`)을 보여 주고 0이 되면 `timed_out`으로 자동 제출한다. 서버도 시작 시각을 기준으로 계산해, 제한을 넘겼으면 `timed_out`으로 보고 안 푼 문항이 있어도 저장하며 `DurationSec`은 제한 시간으로 자른다.
+- 학생 화면은 상단바에 남은 시간(`#quiz-timer`, 1분 이하 `.low`)을 보여 주고 0이 되면 `timed_out`으로 자동 제출한다. 서버도 시작 시각을 기준으로 계산해, 제한을 넘겼으면 `timed_out`으로 보고 안 푼 문항이 있어도 저장하며 `DurationSec`은 제한 시간으로 자른다. 60분 이상은 `1:30:00`처럼 시간까지 보여 준다.
 - 검증: `tests/test_quiz_time_limit.py`, `node --test tests/test_quiz_time_limit_ui.js`.
+
+## 링크를 열어 두는 시간(닫는 때)
+- `QuizDeployments.ClosesAt`까지 링크가 열려 있다. 배포 화면의 `#quiz-deploy-minutes`(10분·15분·20분·30분·1시간·1시간 30분·2시간·3시간·6시간·12시간·하루·3일·일주일, 기본 20분)로 정하고, 학생 배포와 `명단 없이 익명으로 받기`가 같은 값을 쓴다.
+- `quiz._normalize_open_minutes()`가 5분~`MAX_OPEN_MINUTES`(7일)로 다듬는다. 빈 값은 학생 배포 20분, 익명 링크 60분, 테스트 풀기 120분이다.
+- `#quiz-deploy-close-hint`가 닫힐 시각을 알려 주고, 고른 시간이 문제지 풀이 시간보다 짧으면 빨간 글로 알린다. 교실 화면의 남은 시간은 60분 이상이면 `1시간 30분`, 하루 이상이면 `2일 3시간`으로 보여 준다.
+- 검증: `tests/test_quiz_open_window.py`, `node --test tests/test_quiz_open_window_ui.js`.
 
 ## 배포 화면의 반 목록
 - 반이 많아도 세로로 길어지지 않도록 `#quiz-deploy-classes`는 **한 줄 가로 스크롤**(`flex-wrap: nowrap; overflow-x: auto`)로 두고, 칩은 `flex: 0 0 auto`로 고정 폭을 쓴다.

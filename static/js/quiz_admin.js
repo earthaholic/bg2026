@@ -734,6 +734,7 @@
             summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
                 + '문항 ' + (state.set.questions || []).length + '개'
                 + ' · 풀이 ' + (state.set.time_limit_minutes || 5) + '분';
+            renderDeployCloseHint();
             // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
             var preset = state.classId;
             state.classId = null;
@@ -908,10 +909,43 @@
         }).catch(function (error) { notify(error.message); });
     }
 
+    /* 링크를 몇 분 열어 둘지. 닫는 때 선택값을 그대로 쓴다. */
+    function deployCloseMinutes() {
+        return Number((el('quiz-deploy-minutes') || {}).value || 20);
+    }
+
+    /* 닫힐 시각을 '오늘 오후 8:20'처럼 적는다. */
+    function closeTimeText(minutes) {
+        var at = new Date(Date.now() + minutes * 60000);
+        var now = new Date();
+        var sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth()
+            && at.getDate() === now.getDate();
+        var hour = at.getHours() % 12;
+        if (!hour) hour = 12;
+        var minute = at.getMinutes();
+        return (sameDay ? '오늘 ' : (at.getMonth() + 1) + '/' + at.getDate() + ' ')
+            + (at.getHours() < 12 ? '오전 ' : '오후 ') + hour + ':'
+            + (minute < 10 ? '0' + minute : minute);
+    }
+
+    /* 닫는 때가 언제인지, 풀이 시간보다 짧지 않은지 알려 준다. */
+    function renderDeployCloseHint() {
+        var hint = el('quiz-deploy-close-hint');
+        if (!hint) return;
+        var minutes = deployCloseMinutes();
+        var limit = Number((state.set || {}).time_limit_minutes || 5);
+        var tooShort = minutes < limit;
+        hint.textContent = '링크는 ' + closeTimeText(minutes) + '에 닫힙니다. '
+            + (tooShort
+                ? '풀이 ' + limit + '분보다 짧아 학생이 끝까지 못 풀 수 있습니다.'
+                : '익명으로 받는 링크도 같은 때 닫힙니다.');
+        hint.classList.toggle('is-warn', tooShort);
+    }
+
     function startDeploy() {
         var ids = pickedIds();
         if (!ids.length) { notify('문제지를 낼 학생을 골라 주세요.'); return; }
-        var minutes = Number((el('quiz-deploy-minutes') || {}).value || 20);
+        var minutes = deployCloseMinutes();
         api('/api/user/quizzes/' + state.setId + '/deploy', {
             method: 'POST',
             body: JSON.stringify({ student_ids: ids, minutes: minutes })
@@ -927,7 +961,7 @@
         if (!state.setId) { go('quiz-list'); return; }
         api('/api/user/quizzes/' + state.setId + '/open', {
             method: 'POST',
-            body: JSON.stringify({ class_id: 0, minutes: 120 })
+            body: JSON.stringify({ class_id: 0, minutes: deployCloseMinutes() })
         }).then(function (deployment) {
             state.deployment = Object.assign({}, deployment, { mode: 'open' });
             go('quiz-live');
@@ -986,13 +1020,26 @@
         });
     }
 
+    /* 남은 시간을 1시간·하루 단위까지 보여 준다. */
+    function liveRemainingText(left) {
+        var minutes = Math.floor(left / 60);
+        var seconds = left % 60;
+        if (minutes >= 1440) {
+            return Math.floor(minutes / 1440) + '일 '
+                + Math.floor((minutes % 1440) / 60) + '시간';
+        }
+        if (minutes >= 60) {
+            return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
+        }
+        return (minutes < 10 ? '0' + minutes : minutes) + ':'
+            + (seconds < 10 ? '0' + seconds : seconds);
+    }
+
     function updateTimer() {
         var remaining = state.deployment ? state.deployment.remaining : 0;
         if (remaining === undefined) return;
         var left = Math.max(0, remaining - Math.floor((Date.now() - (state.deployment.syncedAt || Date.now())) / 1000));
-        var minutes = Math.floor(left / 60);
-        var seconds = left % 60;
-        el('quiz-live-timer').textContent = '남은 시간 ' + (minutes < 10 ? '0' + minutes : minutes) + ':' + (seconds < 10 ? '0' + seconds : seconds);
+        el('quiz-live-timer').textContent = '남은 시간 ' + liveRemainingText(left);
     }
 
     function closeLive() {
@@ -1958,6 +2005,12 @@
             renderPickedStudents();
         });
         el('btn-quiz-start-deploy').addEventListener('click', startDeploy);
+        var closeSelect = el('quiz-deploy-minutes');
+        if (closeSelect) {
+            closeSelect.addEventListener('change', function () {
+                renderDeployCloseHint();
+            });
+        }
         var openButton = el('btn-quiz-start-open');
         if (openButton) openButton.addEventListener('click', startOpenDeploy);
 

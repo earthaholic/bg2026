@@ -6,6 +6,7 @@
 .quiz-col-action { width: 150px; }
 .quiz-empty { padding: 1.5rem; text-align: center; color: var(--text-muted); font-size: .85rem; }
 .quiz-foot-note { margin: .25rem 0 0; font-size: .72rem; line-height: 1.6; color: var(--text-dim); }
+.quiz-close-hint.is-warn { color: #d9534f; font-weight: 600; }
 .quiz-name-cell { font-weight: 600; color: var(--text-main); }
 .quiz-last-use { color: var(--text-muted); white-space: nowrap; }
 #view-quiz-list .modern-table td, #view-quiz-list .modern-table th { white-space: nowrap; }

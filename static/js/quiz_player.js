@@ -331,7 +331,14 @@
         if (!node) return;
         var minutes = Math.floor(seconds / 60);
         var rest = seconds % 60;
-        node.textContent = (minutes < 10 ? '0' + minutes : minutes) + ':' + (rest < 10 ? '0' + rest : rest);
+        // 긴 제한 시간은 1:30:00처럼 시간까지 보여 준다.
+        if (minutes >= 60) {
+            var hour = Math.floor(minutes / 60);
+            node.textContent = hour + ':' + (minutes % 60 < 10 ? '0' + (minutes % 60) : minutes % 60)
+                + ':' + (rest < 10 ? '0' + rest : rest);
+        } else {
+            node.textContent = (minutes < 10 ? '0' + minutes : minutes) + ':' + (rest < 10 ? '0' + rest : rest);
+        }
         node.classList.toggle('low', seconds <= 60);
     }
 
