@@ -66,8 +66,10 @@ class QuizTimeLimitTests(unittest.TestCase):
         updated = quiz.update_quiz(self.set_id, quiz.SetUpdate(time_limit_minutes=3),
                                    current_user=STAFF)
         self.assertEqual(updated['time_limit_minutes'], 3)
-        # 0이나 너무 큰 값은 기본값·상한으로 다듬는다.
+        # 0은 제한 없음이며, 음수나 너무 큰 값은 기본값·상한으로 다듬는다.
         self.assertEqual(quiz.update_quiz(self.set_id, quiz.SetUpdate(time_limit_minutes=0),
+                                          current_user=STAFF)['time_limit_minutes'], 0)
+        self.assertEqual(quiz.update_quiz(self.set_id, quiz.SetUpdate(time_limit_minutes=-3),
                                           current_user=STAFF)['time_limit_minutes'], 5)
         self.assertEqual(quiz.update_quiz(self.set_id, quiz.SetUpdate(time_limit_minutes=9999),
                                           current_user=STAFF)['time_limit_minutes'], 120)
@@ -162,6 +164,49 @@ class QuizTimeLimitTests(unittest.TestCase):
         # 시작 시각이 있으면 클라이언트가 보낸 시간이 아니라 서버가 잰 시간을 쓴다.
         self.assertLessEqual(attempt['DurationSec'], 5)
         self.assertEqual(attempt['AutoScore'], 2)
+
+    def test_import_can_set_no_limit_on_existing_quiz(self):
+        quiz.import_quiz(quiz.ImportPayload(
+            set_id=self.set_id, time_limit_minutes=0,
+            questions=[quiz.ImportQuestion(type='choice', prompt='셋째', options=['가', '나'],
+                                          answer=['0'])],
+        ), current_user=STAFF)
+        self.assertEqual(quiz.get_quiz(self.set_id, current_user=STAFF)['time_limit_minutes'], 0)
+
+    def test_no_time_limit_deploys_with_zero(self):
+        quiz.update_quiz(self.set_id, quiz.SetUpdate(time_limit_minutes=0), current_user=STAFF)
+        deployment = self.deploy()
+        self.assertEqual(deployment['time_limit_minutes'], 0)
+        self.assertEqual(quiz.public_quiz(deployment['token'])['time_limit_sec'], 0)
+
+    def test_no_time_limit_never_expires(self):
+        quiz.update_quiz(self.set_id, quiz.SetUpdate(time_limit_minutes=0), current_user=STAFF)
+        deployment = self.deploy()
+        first = self.start(deployment['token'])
+        self.assertFalse(first['expired'])
+        self.assertEqual(first['limit_sec'], 0)
+        # 하루가 지나도 시작할 수 있고 시간도 세지 않는다.
+        self.conn.execute('UPDATE QuizAttemptStarts SET StartedAt = ?',
+                          (quiz._iso(quiz._now() - timedelta(days=1)),))
+        self.conn.commit()
+        again = self.start(deployment['token'])
+        self.assertFalse(again['expired'])
+        self.assertEqual(again['remaining_sec'], 0)
+
+    def test_no_time_limit_submit_is_not_timed_out(self):
+        quiz.update_quiz(self.set_id, quiz.SetUpdate(time_limit_minutes=0), current_user=STAFF)
+        deployment = self.deploy()
+        self.start(deployment['token'])
+        # 제한이 없으므로 하루가 지나도 TimedOut이 아니고 풀기 시간도 자르지 않는다.
+        self.conn.execute('UPDATE QuizAttemptStarts SET StartedAt = ?',
+                          (quiz._iso(quiz._now() - timedelta(hours=24)),))
+        self.conn.commit()
+        result = quiz.public_submit(deployment['token'], quiz.PublicSubmit(
+            student_id=1, answers={str(self.question_ids[0]): 0, str(self.question_ids[1]): 1}))
+        self.assertFalse(result['timed_out'])
+        attempt = self.conn.execute('SELECT * FROM QuizAttempts').fetchone()
+        self.assertGreaterEqual(attempt['DurationSec'], 24 * 3600 - 60)
+        self.assertEqual(attempt['AutoScore'], 1)
 
 
 if __name__ == '__main__':

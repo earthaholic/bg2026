@@ -566,9 +566,14 @@ MAX_TIME_LIMIT_MINUTES = 120
 
 
 def _normalize_time_limit(value) -> int:
-    """풀이 시간(분). 1~120분, 기본 5분."""
-    minutes = _as_int(value, DEFAULT_TIME_LIMIT_MINUTES)
-    if minutes <= 0:
+    """풀이 시간(분). 0은 제한 없음, 1~120분, 그 밖의 값은 기본 5분."""
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_TIME_LIMIT_MINUTES
+    if minutes == 0:
+        return 0
+    if minutes < 0:
         return DEFAULT_TIME_LIMIT_MINUTES
     return min(MAX_TIME_LIMIT_MINUTES, minutes)
 
@@ -2189,6 +2194,10 @@ def public_start(token: str, payload: PublicStart):
             started = now
         else:
             started = _parse_iso(row['StartedAt']) or now
+        if limit_sec <= 0:
+            # 제한 없음: 시작 시각만 남기고 시간은 세지 않는다.
+            return {'preview': False, 'started_at': _iso(started), 'limit_sec': 0,
+                    'remaining_sec': 0, 'expired': False, 'unlimited': True}
         remaining = int(limit_sec - (now - started).total_seconds())
         return {
             'preview': False,
@@ -2389,7 +2398,7 @@ def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
                 if str(value or '').strip():
                     fields.append('%s = ?' % column)
                     params.append(_clean_text(value, limit))
-            if meta.get('time_limit_minutes'):
+            if meta.get('time_limit_minutes') is not None:
                 fields.append('TimeLimitMinutes = ?')
                 params.append(_normalize_time_limit(meta.get('time_limit_minutes')))
             params.append(set_id)

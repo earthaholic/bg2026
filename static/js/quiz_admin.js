@@ -198,11 +198,13 @@
             el('quiz-editor-level').value = data.level_label || '';
             var timeLimit = el('quiz-editor-time-limit');
             if (timeLimit) {
-                var wanted = String(data.time_limit_minutes || 5);
+                // 0은 시간 제한 없음이다.
+                var left = data.time_limit_minutes;
+                var wanted = String(left === undefined || left === null ? 5 : left);
                 if (!Array.prototype.some.call(timeLimit.options, function (option) {
                     return option.value === wanted;
                 })) {
-                    var extra = make('option', null, '풀이 ' + wanted + '분');
+                    var extra = make('option', null, wanted === '0' ? '시간 제한 없음' : '풀이 ' + wanted + '분');
                     extra.value = wanted;
                     timeLimit.appendChild(extra);
                 }
@@ -733,7 +735,7 @@
             var summary = el('quiz-deploy-summary');
             summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
                 + '문항 ' + (state.set.questions || []).length + '개'
-                + ' · 풀이 ' + (state.set.time_limit_minutes || 5) + '분';
+                + ' · 풀이 ' + timeLimitLabel(state.set.time_limit_minutes);
             renderDeployCloseHint();
             // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
             var preset = state.classId;
@@ -928,12 +930,24 @@
             + (minute < 10 ? '0' + minute : minute);
     }
 
+    /* 풀이 시간 표시. 0이면 제한 없음이다. */
+    function timeLimitLabel(minutes) {
+        var value = minutes === undefined || minutes === null ? 5 : Number(minutes);
+        return value > 0 ? value + '분' : '제한 없음';
+    }
+
     /* 닫는 때가 언제인지, 풀이 시간보다 짧지 않은지 알려 준다. */
     function renderDeployCloseHint() {
         var hint = el('quiz-deploy-close-hint');
         if (!hint) return;
         var minutes = deployCloseMinutes();
-        var limit = Number((state.set || {}).time_limit_minutes || 5);
+        var raw = (state.set || {}).time_limit_minutes;
+        var limit = raw === undefined || raw === null ? 5 : Number(raw);
+        if (!(limit > 0)) {
+            hint.textContent = '링크는 ' + closeTimeText(minutes) + '에 닫힙니다. 풀이 시간은 제한이 없습니다.';
+            hint.classList.remove('is-warn');
+            return;
+        }
         var tooShort = minutes < limit;
         hint.textContent = '링크는 ' + closeTimeText(minutes) + '에 닫힙니다. '
             + (tooShort

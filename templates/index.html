@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-window">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-nolimit2">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2421,6 +2421,7 @@
                             </span>
                             <input type="text" id="quiz-editor-level" class="form-control quiz-level-input" maxlength="30" placeholder="레벨" aria-label="레벨">
                             <select id="quiz-editor-time-limit" class="form-control quiz-time-select" aria-label="풀이 시간">
+                                <option value="0">시간 제한 없음</option>
                                 <option value="1">풀이 1분</option>
                                 <option value="2">풀이 2분</option>
                                 <option value="3">풀이 3분</option>
@@ -3404,7 +3405,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261219-quiz-window"></script>
+    <script src="/static/js/quiz_admin.js?v=20261219-quiz-nolimit2"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>
