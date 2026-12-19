@@ -34,6 +34,39 @@
     var startButton = null;
     var surveyNextButton = null;
 
+    /* 설문을 하는 동안에는 적어 둔 이름을 기억한다. 새로고침해도 이름을 다시 묻지 않는다.
+       문제가 시작되거나 나가면 지워서, 다음 사람이 앞사람 이름을 물려받지 않는다. */
+    var ENTRY_KEY = 'quiz-entry:' + token;
+
+    function saveEntry() {
+        try {
+            sessionStorage.setItem(ENTRY_KEY, JSON.stringify({
+                studentId: state.studentId || null,
+                studentName: state.studentName || '',
+                anonymous: isAnonymousEntry(),
+                examDate: state.examDate || ''
+            }));
+        } catch (error) { /* 저장을 못 해도 그냥 다시 묻는다. */ }
+    }
+
+    function restoreEntry() {
+        try {
+            var raw = sessionStorage.getItem(ENTRY_KEY);
+            if (!raw) return false;
+            var saved = JSON.parse(raw);
+            if (!saved) return false;
+            state.studentId = saved.studentId || null;
+            state.studentName = saved.studentName || '';
+            state.anonymous = !!saved.anonymous;
+            state.examDate = saved.examDate || (state.quiz && state.quiz.today) || '';
+            return canStart();
+        } catch (error) { return false; }
+    }
+
+    function clearEntry() {
+        try { sessionStorage.removeItem(ENTRY_KEY); } catch (error) { /* 무시 */ }
+    }
+
     function make(tag, className, text) {
         var node = document.createElement(tag);
         if (className) node.className = className;
@@ -111,6 +144,8 @@
             })
             .then(function (data) {
                 state.quiz = data;
+                // 익명 응시의 시험 일자는 오늘로 남긴다. 화면에서는 묻지 않는다.
+                state.examDate = data.today || '';
                 if (!data.questions || !data.questions.length) {
                     showError('아직 문항이 없는 문제지입니다.');
                     return;
@@ -127,6 +162,11 @@
                     }
                     state.step = 'question';
                 }
+                // 설문이 있는 링크는 설문을 내기 전까지 적어 둔 이름으로 바로 이어 간다.
+                if (data.survey && (data.survey.questions || []).length && restoreEntry()) {
+                    startQuiz();
+                    return;
+                }
                 render();
             })
             .catch(function (error) { showError(error.message); });
@@ -139,19 +179,16 @@
         if (state.step === 'done') return renderDone();
         return showError('알 수 없는 상태입니다.');
     }
+    /* ------------------------------------------------ 입장 · 이름 */
 
-    /* ------------------------------------------------ 입장 · 이름 선택 */
-
-    /* 익명 응시는 이름과 시험 일자만 적으면 등록된다. 결과는 지워지지 않고 남는다. */
+    /* 익명 응시는 이름 한 칸만 받는다. 결과는 지워지지 않고 남는다. */
     function isAnonymousEntry() {
         return !!(state.quiz && (state.quiz.open || state.anonymous));
     }
 
     function canStart() {
         if (state.preview) return true;
-        if (isAnonymousEntry()) {
-            return String(state.studentName || '').trim().length > 0 && !!state.examDate;
-        }
+        if (isAnonymousEntry()) return String(state.studentName || '').trim().length > 0;
         return !!state.studentId;
     }
 
@@ -159,59 +196,75 @@
         if (startButton) startButton.disabled = !canStart();
     }
 
-    function renderAnonymousForm() {
-        var box = make('div', 'q-anon-form');
-        box.appendChild(make('p', 'q-anon-note',
-            '이름과 시험 일자로 결과가 보관돼요. 나중에 선생님이 학생으로 연결할 수 있어요.'));
-
-        var nameField = make('label', 'q-field');
-        nameField.appendChild(make('span', null, '이름'));
-        var nameInput = document.createElement('input');
-        nameInput.type = 'text';
-        nameInput.className = 'q-input';
-        nameInput.maxLength = 40;
-        nameInput.autocomplete = 'off';
-        nameInput.placeholder = '예) 김봄결';
-        nameInput.value = state.studentName || '';
-        nameInput.addEventListener('input', function () {
-            state.studentName = nameInput.value;
-            syncStart();
-        });
-        nameField.appendChild(nameInput);
-        box.appendChild(nameField);
-
-        var dateField = make('label', 'q-field');
-        dateField.appendChild(make('span', null, '시험 일자'));
-        var dateInput = document.createElement('input');
-        dateInput.type = 'date';
-        dateInput.className = 'q-input';
-        if (state.quiz && state.quiz.today) dateInput.max = state.quiz.today;
-        dateInput.value = state.examDate || (state.quiz && state.quiz.today) || '';
-        dateInput.addEventListener('change', function () {
-            state.examDate = dateInput.value;
-            syncStart();
-        });
-        dateField.appendChild(dateInput);
-        box.appendChild(dateField);
-
-        state.examDate = dateInput.value;
-        return box;
+    /* 낼 때 고른 배너를 첫 화면 맨 위에 건다. */
+    function appendBanner() {
+        var banner = state.quiz && state.quiz.banner;
+        if (!banner || !banner.url) return;
+        var band = make('div', 'quiz-banner');
+        var image = document.createElement('img');
+        image.src = banner.url;
+        image.alt = '';
+        band.appendChild(image);
+        root.appendChild(band);
     }
 
-    /* 시작하면 먼저 설문이 나온다는 것을 미리 알려 준다. */
-    function appendSurveyNotice(main) {
-        var survey = state.quiz && state.quiz.survey;
-        if (!survey || !(survey.questions || []).length) return;
-        main.appendChild(make('p', 'q-survey-notice',
-            (survey.intro ? survey.intro + ' ' : '')
-            + '시작하기를 누르면 설문 ' + survey.questions.length + '문항을 먼저 해요.'));
+    /* 이름 한 칸과 그 안의 시작 버튼. 이름을 적으면 버튼이 켜진다. */
+    function namePiece() {
+        var piece = make('div', 'q-name-piece' + (canStart() ? '' : ' idle'));
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'q-name-input';
+        input.maxLength = 40;
+        input.autocomplete = 'off';
+        input.placeholder = '예) 김봄결';
+        input.value = state.studentName || '';
+        input.addEventListener('input', function () {
+            state.studentName = input.value;
+            if (isAnonymousEntry()) state.examDate = (state.quiz && state.quiz.today) || '';
+            piece.classList.toggle('idle', !canStart());
+            syncStart();
+        });
+        piece.appendChild(input);
+        startButton = make('button', 'q-name-go', '시작하기');
+        startButton.type = 'button';
+        startButton.disabled = !canStart();
+        startButton.addEventListener('click', startQuiz);
+        piece.appendChild(startButton);
+        return piece;
     }
 
     function renderName() {
         clear();
-        var quiz = state.quiz;
-        var open = !!quiz.open;
+        appendBanner();
+        if (isAnonymousEntry()) return renderOneName();
+        renderRoster();
+    }
 
+    /* 익명 링크는 이름 한 칸만 묻는다. 시험 일자는 오늘로 남긴다. */
+    function renderOneName() {
+        var quiz = state.quiz;
+        var main = make('div', 'quiz-main quiz-enter');
+        main.appendChild(make('div', 'q-set-name', quiz.title || '문제지'));
+        main.appendChild(make('div', 'q-ask-one', '이름을 적어 주세요'));
+        main.appendChild(namePiece());
+        if (!quiz.open) {
+            // 반 링크에서 명단에 없는 학생이 고른 길이다. 명단으로 돌아갈 수 있게 둔다.
+            var back = make('button', 'q-anon', '명단에서 고르기');
+            back.type = 'button';
+            back.addEventListener('click', function () {
+                state.anonymous = false;
+                state.studentName = '';
+                state.examDate = '';
+                renderName();
+            });
+            main.appendChild(back);
+        }
+        root.appendChild(main);
+    }
+
+    /* 명단이 있는 링크는 이름을 고른다. */
+    function renderRoster() {
+        var quiz = state.quiz;
         var hero = make('div', 'q-hero');
         if (quiz.level_label) hero.appendChild(make('span', 'level', quiz.level_label + (quiz.book_title ? ' · ' + quiz.book_title : '')));
         hero.appendChild(make('div', 'title', quiz.title || '문제지'));
@@ -219,56 +272,44 @@
         root.appendChild(hero);
 
         var main = make('div', 'quiz-main');
-        if (open) {
-            main.appendChild(make('div', 'q-ask', '이름을 적어 주세요'));
-            main.appendChild(make('p', 'q-sub', '이름과 시험 일자만 적으면 시작할 수 있어요'));
-            appendSurveyNotice(main);
-            main.appendChild(renderAnonymousForm());
-        } else {
-            main.appendChild(make('div', 'q-ask', '누구세요?'));
-            main.appendChild(make('p', 'q-sub', '목록에서 내 이름을 골라 주세요'));
-            appendSurveyNotice(main);
+        main.appendChild(make('div', 'q-ask', '누구세요?'));
+        main.appendChild(make('p', 'q-sub', '목록에서 내 이름을 골라 주세요'));
 
-            var roster = make('div', 'q-roster');
-            (quiz.students || []).forEach(function (student) {
-                var button = make('button', 'q-name');
-                button.type = 'button';
-                button.textContent = student.name;
-                if (student.submitted) {
-                    button.disabled = true;
-                    button.appendChild(make('small', null, '제출함'));
-                } else if (!state.anonymous && state.studentId === student.id) {
-                    button.classList.add('on');
-                    button.appendChild(make('span', 'radio'));
-                }
-                if (!student.submitted) {
-                    button.addEventListener('click', function () {
-                        state.studentId = student.id;
-                        state.studentName = student.name;
-                        state.anonymous = false;
-                        renderName();
-                    });
-                }
-                roster.appendChild(button);
-            });
-            main.appendChild(roster);
+        var roster = make('div', 'q-roster');
+        (quiz.students || []).forEach(function (student) {
+            var button = make('button', 'q-name');
+            button.type = 'button';
+            button.textContent = student.name;
+            if (student.submitted) {
+                button.disabled = true;
+                button.appendChild(make('small', null, '제출함'));
+            } else if (state.studentId === student.id) {
+                button.classList.add('on');
+                button.appendChild(make('span', 'radio'));
+            }
+            if (!student.submitted) {
+                button.addEventListener('click', function () {
+                    state.studentId = student.id;
+                    state.studentName = student.name;
+                    state.anonymous = false;
+                    state.examDate = quiz.today || '';
+                    renderName();
+                });
+            }
+            roster.appendChild(button);
+        });
+        main.appendChild(roster);
 
-            var anon = make('button', 'q-anon', state.anonymous
-                ? '목록에서 다시 고르기'
-                : '목록에 없어요 · 이름 적고 익명으로 응시');
-            anon.type = 'button';
-            anon.addEventListener('click', function () {
-                state.anonymous = !state.anonymous;
-                state.studentId = null;
-                if (!state.anonymous) {
-                    state.studentName = '';
-                    state.examDate = '';
-                }
-                renderName();
-            });
-            main.appendChild(anon);
-            if (state.anonymous) main.appendChild(renderAnonymousForm());
-        }
+        var anon = make('button', 'q-anon', '목록에 없어요 · 이름 적고 응시');
+        anon.type = 'button';
+        anon.addEventListener('click', function () {
+            state.anonymous = true;
+            state.studentId = null;
+            state.studentName = '';
+            state.examDate = quiz.today || '';
+            renderName();
+        });
+        main.appendChild(anon);
         root.appendChild(main);
 
         var foot = make('div', 'quiz-foot');
@@ -529,7 +570,7 @@
             beginQuiz();
             return;
         }
-        startButton.disabled = true;
+        if (startButton) startButton.disabled = true;
         fetch('/api/quiz/' + encodeURIComponent(token) + '/enter', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -542,6 +583,7 @@
                 });
             })
             .then(function (body) {
+                saveEntry();
                 if (body.survey_required && !body.survey_answered) {
                     startSurvey();
                     return;
@@ -549,7 +591,7 @@
                 beginQuiz();
             })
             .catch(function (error) {
-                startButton.disabled = false;
+                if (startButton) startButton.disabled = false;
                 dialog('시작하지 못했어요', error.message + ' 선생님께 알려 주세요.',
                     '확인', '닫기', function () {});
             });
@@ -947,6 +989,7 @@
                 stopTimer();
                 state.result = body;
                 state.step = 'done';
+                clearEntry();
                 render();
             })
             .catch(function (error) {
@@ -1091,6 +1134,7 @@
 
     function resetToStart() {
         stopTimer();
+        clearEntry();
         state.step = 'name';
         state.index = 0;
         state.answers = {};

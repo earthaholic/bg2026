@@ -26,6 +26,7 @@
         books: [],
         versions: [],
         surveys: [],
+        banners: [],
         surveyId: null,
         survey: null,
         surveyQuestionId: null,
@@ -1127,14 +1128,18 @@
         Promise.all([
             api('/api/user/quizzes/' + state.setId),
             api('/api/user/quizzes/' + state.setId + '/classes'),
-            api('/api/user/quizzes/' + state.setId + '/students')
+            api('/api/user/quizzes/' + state.setId + '/students'),
+            // 배너 목록을 못 불러와도 학생을 고르는 일은 그대로 한다.
+            api('/api/user/quiz-banners').catch(function () { return { items: [] }; })
         ]).then(function (result) {
             state.set = result[0];
             state.classes = result[1].items || [];
             state.students = result[2].items || [];
+            state.banners = result[3].items || [];
             if (!Array.isArray(state.picked)) state.picked = [];
             el('quiz-deploy-set-title').textContent = state.set.title;
             renderDeploySurvey();
+            renderDeployBanner();
             renderDeployCloseHint();
             // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
             var preset = state.classId;
@@ -1404,6 +1409,78 @@
         return select ? (Number(select.value) || 0) : 0;
     }
 
+    /* 낼 때 고르는 상단 배너. 배너는 이미지로 올려 두고 링크를 낼 때마다 고른다. */
+    function renderDeployBanner() {
+        var select = el('quiz-deploy-banner');
+        if (!select) return;
+        var previous = select.dataset.filled === '1' ? Number(select.value) : 0;
+        select.innerHTML = '';
+        var none = make('option', null, '배너 없음');
+        none.value = '0';
+        select.appendChild(none);
+        (state.banners || []).forEach(function (item) {
+            var option = make('option', null, item.title || ('배너 #' + item.id));
+            option.value = String(item.id);
+            select.appendChild(option);
+        });
+        var wanted = Array.prototype.some.call(select.options, function (option) {
+            return Number(option.value) === previous;
+        }) ? previous : 0;
+        select.value = String(wanted);
+        select.dataset.filled = '1';
+        renderDeployBannerPreview();
+    }
+
+    function deployBannerId() {
+        var select = el('quiz-deploy-banner');
+        return select ? (Number(select.value) || 0) : 0;
+    }
+
+    function renderDeployBannerPreview() {
+        var box = el('quiz-deploy-banner-preview');
+        if (!box) return;
+        var picked = (state.banners || []).filter(function (item) {
+            return item.id === deployBannerId();
+        })[0];
+        var img = box.querySelector('img');
+        if (!picked || !picked.url) {
+            box.classList.add('hidden');
+            if (img) img.removeAttribute('src');
+            return;
+        }
+        if (img) img.src = picked.url;
+        box.classList.remove('hidden');
+    }
+
+    /* 올린 배너 파일은 목록 맨 위에 붙고, 그 배너가 바로 선택된다. */
+    function uploadBanner(file) {
+        if (!file) return;
+        var form = new FormData();
+        form.append('file', file);
+        var headers = {};
+        var token = localStorage.getItem('token');
+        if (token) headers.Authorization = 'Bearer ' + token;
+        notify('배너를 올리는 중입니다.');
+        fetch('/api/user/quiz-banners', { method: 'POST', headers: headers, body: form })
+            .then(function (res) {
+                return res.text().then(function (text) {
+                    var body = {};
+                    if (text) { try { body = JSON.parse(text); } catch (error) { body = {}; } }
+                    if (!res.ok) throw new Error(body.detail || '배너를 올리지 못했습니다.');
+                    return body;
+                });
+            })
+            .then(function (item) {
+                state.banners = [item].concat(state.banners || []);
+                renderDeployBanner();
+                var select = el('quiz-deploy-banner');
+                if (select) select.value = String(item.id);
+                renderDeployBannerPreview();
+                notify('배너를 올렸습니다.');
+            })
+            .catch(function (error) { notify(error.message); });
+    }
+
     function startDeploy() {
         var ids = pickedIds();
         if (!ids.length) { notify('문제지를 낼 학생을 골라 주세요.'); return; }
@@ -1411,7 +1488,7 @@
         api('/api/user/quizzes/' + state.setId + '/deploy', {
             method: 'POST',
             body: JSON.stringify({ student_ids: ids, minutes: minutes,
-                survey_id: deploySurveyId() })
+                survey_id: deploySurveyId(), banner_id: deployBannerId() })
         }).then(function (deployment) {
             state.deployment = deployment;
             go('quiz-live');
@@ -1425,7 +1502,7 @@
         api('/api/user/quizzes/' + state.setId + '/open', {
             method: 'POST',
             body: JSON.stringify({ class_id: 0, minutes: deployCloseMinutes(),
-                survey_id: deploySurveyId() })
+                survey_id: deploySurveyId(), banner_id: deployBannerId() })
         }).then(function (deployment) {
             state.deployment = Object.assign({}, deployment, { mode: 'open' });
             go('quiz-live');
@@ -2481,6 +2558,17 @@
         });
         var surveySelect = el('quiz-deploy-survey');
         if (surveySelect) surveySelect.addEventListener('change', renderDeploySummary);
+        var bannerSelect = el('quiz-deploy-banner');
+        if (bannerSelect) bannerSelect.addEventListener('change', renderDeployBannerPreview);
+        var bannerUpload = el('btn-quiz-banner-upload');
+        var bannerFile = el('quiz-banner-file');
+        if (bannerUpload && bannerFile) {
+            bannerUpload.addEventListener('click', function () { bannerFile.click(); });
+            bannerFile.addEventListener('change', function () {
+                uploadBanner(bannerFile.files && bannerFile.files[0]);
+                bannerFile.value = '';
+            });
+        }
         el('btn-quiz-start-deploy').addEventListener('click', startDeploy);
         var closeSelect = el('quiz-deploy-minutes');
         if (closeSelect) {

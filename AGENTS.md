@@ -445,9 +445,9 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 검증: `tests/test_payroll_reopen.py`.
 
 ## 문제지 익명 응시 등록과 학생 연결
-- 익명의 사람은 **이름과 시험 일자**만으로 등록된다. 풀이 화면의 기존 `익명으로 풀기` 버튼은 없앴고, 목록에 없는 사람은 `이름 적고 익명으로 응시`를 눌러 이름·시험 일자(`ExamDate`)를 적는다. 배포 화면의 `수업 없이 익명으로 받기`(`POST /api/user/quizzes/{set_id}/open`)는 수업 명단 없이 같은 방식으로 받는 2시간 링크를 만든다.
+- 익명의 사람은 **이름 한 칸**만 적고 들어온다. 시험 일자는 화면에서 묻지 않고 오늘(`date.today()`)로 남긴다(`_resolve_submitter`가 빈 값을 오늘로 채운다). 목록에 없는 사람은 `목록에 없어요 · 이름 적고 응시`에서 같은 칸을 쓴다.
 - `QuizDeployments.Mode`는 `class`(수업)·`preview`(테스트 풀기)·`open`(익명 응시) 세 가지다. `open`은 `ClassId=0`을 쓰므로 `_deployment_mode()`로 구분하며, `open` 배포는 staff만 열람·종료한다(`_can_use_deployment`).
-- 익명 제출은 이름과 오늘까지의 시험 일자가 모두 있어야 한다. 같은 배포에서 같은 이름·같은 시험 일자의 중복 제출은 409로 막는다. 수업 명단 학생 제출의 시험 일자는 제출일이다.
+- 익명 제출은 이름만 있으면 된다. 같은 배포에서 같은 이름·같은 시험 일자의 중복 제출은 409로 막고, 오늘 이후 날짜를 보내면 400이다. 수업 명단 학생 제출의 시험 일자는 제출일이다.
 - 익명 응시 결과는 기한 없이 `QuizAttempts`에 남는다. `GET /api/user/quiz-anonymous`(staff 전용)가 이름·기간·문제지·연결 상태로 조회하며, `student_row_id`로 학생별 연결 기록을 본다.
 - `POST /api/user/quiz-anonymous/link`는 `{student_row_id, attempt_ids}`(1~50건, 중복 불가)로 익명 기록을 학생에 연결한다. 원본 `StudentRowId`·이름·응답은 바꾸지 않고 `LinkedStudentRowId`·`LinkedAt`·`LinkedBy`만 남긴다. 다른 학생에 이미 연결된 기록이 하나라도 있으면 전부 취소(409)하고, 변경과 감사 로그는 한 트랜잭션이다. `POST /api/user/quiz-anonymous/unlink`는 연결만 해제한다.
 - 화면: 좌측 `익명 시험 기록`(staff, compact-search-view)에서 체크 후 `선택한 기록 연결`(학생 이름 검색 창)로 연결하고 행별로 `연결 해제`한다. `새 학생 등록`의 `익명 시험 기록 연결`에서 미리 골라 두면 등록 직후 자동으로 연결하며, 연결된 기록은 학생 상세의 `익명으로 본 문제지`에 나온다.
@@ -516,12 +516,19 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 설문은 **낼 때만 고른다**. 배포 화면의 `#quiz-deploy-survey`가 `설문 없음`/설문 목록을 고르고, `/deploy`·`/open`의 `survey_id`(0=없음)로 넘긴다. 고른 설문은 `QuizDeployments.SurveyVersionId`에 굳혀 그 링크에만 적용된다. 문제지에는 설문을 붙이지 않는다.
 - 초안에 설문 절이 있으면 설문을 만들어 두기만 하고(가져오기 결과의 `draft_survey`), 어느 링크에 쓸지는 낼 때 고른다. `QuizSets.SurveyId`는 더 쓰지 않는다(시작 시 0으로 정리).
 - 문항 유형은 `choice`(하나 고르기)·`multi`(여러 개 고르기)·`scale`(1~5 단계)·`text`(한 줄 쓰기) 네 가지이며 정답·점수·채점은 두지 않는다. 문항마다 필수 여부를 정한다.
-- 학생 순서: 이름(익명이면 이름·시험 일자) → `POST /api/quiz/{token}/enter`(응시자 확인) → 설문 → `POST /api/quiz/{token}/survey`(즉시 저장) → `POST /api/quiz/{token}/start`(이때 풀이 제한 시간 시작) → 문항. 설문이 제한 시간을 먹지 않는다.
+- 학생 순서: 이름(익명이면 이름 한 칸) → `POST /api/quiz/{token}/enter`(응시자 확인) → 설문 → `POST /api/quiz/{token}/survey`(즉시 저장) → `POST /api/quiz/{token}/start`(이때 풀이 제한 시간 시작) → 문항. 설문이 제한 시간을 먹지 않는다.
 - 같은 배포·응시자가 설문을 두 번 내면 409이고, 이미 설문을 낸 사람이 다시 들어오면 설문을 건너뛰고 문제로 간다. 테스트 풀기(`preview`)는 설문을 보여 주되 저장하지 않는다.
-- `ensure_survey_version()`이 배포 시점 문항을 `QuizSurveyVersions`에 굳히고 `QuizDeployments.SurveyVersionId`에 남긴다. 나중에 설문을 고쳐도 그 링크가 쓰는 문항과 지난 응답의 분포는 그대로다.
+- 설문이 있는 링크는 적어 둔 이름을 `sessionStorage`(`quiz-entry:{토큰}`)에 잠깐 남긴다. 새로고침·재입장하면 이름을 다시 묻지 않고 `/enter`부터 이어 간다. 문제를 내거나 나가면 지워서 다음 사람이 앞사람 이름을 물려받지 않는다.
 - 결과는 `GET /api/user/quiz-deployments/{id}/results`의 `survey`(문항별 분포·응답자별 답)를 결과 화면 `설문` 탭에서 보고 `설문 CSV 저장`으로 내려받는다. `GET /api/user/surveys/{id}/results`는 문항이 바뀐 버전을 나눠 보여 주는 누적 결과다.
 - 문제지 삭제(`force`)는 그 링크로 받은 설문 응답도 함께 지운다. 설문 삭제는 응답이나 붙은 문제지가 있으면 `force=true`가 필요하고, 지우면 문제지에서 설문이 떨어진다.
 - 검증: `tests/test_quiz_survey.py`, `node --test tests/test_quiz_survey_ui.js`.
+
+## 문제지 상단 배너
+- 배너는 이미지 한 장으로 만들어 두고(`QuizBanners`, `POST /api/user/quiz-banners`로 업로드) **낼 때만 고른다**. 배포 화면의 `#quiz-deploy-banner`가 `배너 없음`/배너 목록을 고르고, `/deploy`·`/open`의 `banner_id`(0=없음)로 넘긴다. 고른 배너는 `QuizDeployments.BannerId`에 남아 그 링크에만 붙는다.
+- 파일은 `static/banners/<uuid>.<ext>`에 두고 `/static/banners/...`로 내려 준다. jpg·png·webp·gif만 받고 3MB까지이며, 확장자가 아니라 파일 앞부분(매직 넘버)까지 확인한다. 올린 파일은 git에 넣지 않는다.
+- 학생 첫 화면은 배너 → 문제지 이름 → `이름을 적어 주세요` → 이름 칸(안에 `시작하기`) 순서다. 배너는 폭 100%, 높이 96px, `object-fit: cover`이고, 배너를 고르지 않은 링크는 배너 없이 같은 화면이 나간다.
+- 배너를 지워도 이미 낸 링크는 배너 없이 그대로 열린다(`public_banner`가 없는 것으로 본다).
+- 검증: `tests/test_quiz_banner.py`, `node --test tests/test_quiz_banner_ui.js`.
 
 ## 문제지 초안의 설문 절
 - 초안 맨 끝 `설문: 이름` 줄 뒤의 번호 문항은 설문으로 읽습니다. `설문 안내:` 는 학생 화면 안내, 유형은 `[하나 고르기]`·`[여러 개 고르기]`·`[1~5 단계]`·`[한 줄 쓰기]`, 1~5 단계의 두 끝은 `양끝: A / B`, 질문 끝 `(선택)`은 답하지 않아도 넘어갑니다.

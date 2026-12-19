@@ -418,3 +418,10 @@
 .quiz-survey-compare-arrow { margin: 0 .3rem; color: var(--text-dim); }
 .quiz-survey-compare-after-text { color: var(--text-main); font-weight: 600; }
 .quiz-survey-compare-students { margin-top: .3rem; }
+
+/* 낼 때 고르는 상단 배너 (문제지 첫 화면 위 이미지) */
+.quiz-banner-row { display: flex; gap: .4rem; align-items: center; }
+.quiz-banner-row .form-control { flex: 1; min-width: 0; }
+.quiz-banner-row .btn { flex: none; white-space: nowrap; }
+.quiz-banner-preview { margin-top: .4rem; border-radius: .5rem; overflow: hidden; background: var(--surface-2, #f1f4f9); }
+.quiz-banner-preview img { display: block; width: 100%; max-height: 96px; object-fit: cover; }

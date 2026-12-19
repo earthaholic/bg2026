@@ -18,6 +18,7 @@ from auth import get_current_staff, get_current_user
 from database import get_db_connection, write_audit_log
 import gdrive
 import quiz_draft
+import quiz_banner
 import quiz_survey
 
 router = APIRouter(prefix='/api/user')
@@ -185,6 +186,8 @@ def init_quiz_tables(connection=None):
         _retire_question_types(conn)
         # 문제지를 풀기 전에 하는 설문(설문·문항·버전·응답 테이블과 SurveyId 열).
         quiz_survey.init_quiz_survey_tables(conn)
+        # 낼 때 고르는 상단 배너(배너 테이블과 BannerId 열).
+        quiz_banner.init_quiz_banner_tables(conn)
         if connection is None:
             conn.commit()
     finally:
@@ -801,8 +804,9 @@ class DeployRequest(BaseModel):
     class_id: int = 0
     minutes: int = DEFAULT_MINUTES
     student_ids: List[int] = Field(default_factory=list)
-    # 낼 때 고른 설문. None 이면 문제지 기본 설문, 0 이면 설문 없이 낸다.
+    # 낼 때 고른 설문·배너. None·0 이면 붙이지 않는다.
     survey_id: Optional[int] = None
+    banner_id: Optional[int] = None
 
 
 class PublicSubmit(BaseModel):
@@ -1460,18 +1464,20 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
         # 낼 때의 설문 문항도 굳혀 둔다. 이 배포에만 적용되고, 나중에 설문을 고쳐도 그대로다.
         survey_version_id = quiz_survey.deployment_survey_version(
             conn, payload.survey_id, current_user)
+        # 배너도 낼 때 고른다. 고른 배너는 이 링크에만 붙는다.
+        banner_id = quiz_banner.deployment_banner_id(conn, payload.banner_id, current_user)
         time_limit = _time_limit_minutes(set_row)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
                    Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes,
-                   SurveyVersionId)
-               VALUES (?,?,?,?,?,'active',?,?,?,?,?,?,?,?)''',
+                   SurveyVersionId, BannerId)
+               VALUES (?,?,?,?,?,'active',?,?,?,?,?,?,?,?,?)''',
             (set_id, class_id, deploy_name, deploy_teacher,
              token, _iso(opened), _iso(opened + timedelta(minutes=minutes)),
              current_user['username'], _iso(opened), mode, version['id'], time_limit,
-             survey_version_id),
+             survey_version_id, banner_id),
         )
         deployment_id = cursor.lastrowid
         # 고른 학생을 그대로 명단으로 남긴다. 나중에 반 배정이 바뀌어도 이 링크의 명단은 그대로다.
@@ -1486,7 +1492,7 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
                         {'SetId': set_id, 'mode': mode, 'minutes': minutes,
                          'students': [student['RowId'] for student in roster],
                          'VersionNo': version['version_no'],
-                         'SurveyVersionId': survey_version_id},
+                         'SurveyVersionId': survey_version_id, 'BannerId': banner_id},
                         None, current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -1513,7 +1519,7 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
 
 @router.post('/quizzes/{set_id}/preview')
 def start_preview(set_id: int, request: Request, minutes: int = 120,
-                  survey_id: Optional[int] = None,
+                  survey_id: Optional[int] = None, banner_id: Optional[int] = None,
                   current_user: Dict[str, Any] = Depends(get_current_staff)):
     """반에 내지 않고 선생님이 직접 풀어 보는 링크를 만든다. 응답은 기록하지 않는다."""
     conn = get_db_connection()
@@ -1527,21 +1533,22 @@ def start_preview(set_id: int, request: Request, minutes: int = 120,
         version = ensure_quiz_version(conn, set_id, current_user)
         survey_version_id = quiz_survey.deployment_survey_version(
             conn, survey_id, current_user)
+        banner_id = quiz_banner.deployment_banner_id(conn, banner_id, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
                    Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes,
-                   SurveyVersionId)
-               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?,'preview',?,0,?)''',
+                   SurveyVersionId, BannerId)
+               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?,'preview',?,0,?,?)''',
             (set_id, current_user['username'], token, _iso(opened),
              _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
-             version['id'], survey_version_id),
+             version['id'], survey_version_id, banner_id),
         )
         write_audit_log('QuizDeployments', cursor.lastrowid, 'INSERT', None,
                         {'SetId': set_id, 'preview': True, 'minutes': minutes,
                          'VersionNo': version['version_no'],
-                         'SurveyVersionId': survey_version_id}, None,
+                         'SurveyVersionId': survey_version_id, 'BannerId': banner_id}, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -1578,22 +1585,23 @@ def deploy_open_quiz(set_id: int, payload: DeployRequest, request: Request,
         version = ensure_quiz_version(conn, set_id, current_user)
         survey_version_id = quiz_survey.deployment_survey_version(
             conn, payload.survey_id, current_user)
+        banner_id = quiz_banner.deployment_banner_id(conn, payload.banner_id, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
                    Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes,
-                   SurveyVersionId)
-               VALUES (?,0,'익명 응시',?,?,'active',?,?,?,?,'open',?,?,?)''',
+                   SurveyVersionId, BannerId)
+               VALUES (?,0,'익명 응시',?,?,'active',?,?,?,?,'open',?,?,?,?)''',
             (set_id, current_user['username'], token, _iso(opened),
              _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
-             version['id'], _time_limit_minutes(set_row), survey_version_id),
+             version['id'], _time_limit_minutes(set_row), survey_version_id, banner_id),
         )
         deployment_id = cursor.lastrowid
         write_audit_log('QuizDeployments', deployment_id, 'INSERT', None,
                         {'SetId': set_id, 'open': True, 'minutes': minutes,
                          'VersionNo': version['version_no'],
-                         'SurveyVersionId': survey_version_id}, None,
+                         'SurveyVersionId': survey_version_id, 'BannerId': banner_id}, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -2161,7 +2169,10 @@ def _resolve_submitter(conn, deployment, payload) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail='이름을 적어 주세요.')
         exam_date = _normalize_exam_date(payload.exam_date)
         if not exam_date:
-            raise HTTPException(status_code=400, detail='시험 일자를 골라 주세요. 오늘까지만 고를 수 있습니다.')
+            if _clean_text(payload.exam_date, 10):
+                raise HTTPException(status_code=400, detail='시험 일자를 골라 주세요. 오늘까지만 고를 수 있습니다.')
+            # 학생 화면은 이름만 받는다. 날짜를 보내지 않으면 오늘로 남긴다.
+            exam_date = date.today().isoformat()
         if conn.execute(
             'SELECT 1 FROM QuizAttempts WHERE DeploymentId = ? AND IsAnonymous = 1 '
             'AND StudentName = ? AND ExamDate = ?',
@@ -2231,6 +2242,8 @@ def public_quiz(token: str):
             'questions': questions,
             # 문제를 풀기 전에 먼저 하는 설문. 낼 때 고정한 문항을 그대로 보여 준다.
             'survey': quiz_survey.public_survey(conn, deployment),
+            # 낼 때 고른 배너. 고르지 않은 링크는 None 이다.
+            'banner': quiz_banner.public_banner(conn, deployment),
             'students': [
                 {'id': item['RowId'], 'name': item['Name'], 'submitted': item['RowId'] in submitted_ids}
                 for item in students

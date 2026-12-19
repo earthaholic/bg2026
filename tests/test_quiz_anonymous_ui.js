@@ -13,14 +13,19 @@ const app = fs.readFileSync(path.join(__dirname, '../static/js/app.js'), 'utf8')
 const quizCss = fs.readFileSync(path.join(__dirname, '../static/css/quiz.css'), 'utf8');
 const adminCss = fs.readFileSync(path.join(__dirname, '../static/css/quiz_admin.css'), 'utf8');
 
-test('학생 화면은 이름과 시험 일자만 받는다', () => {
-    assert.match(player, /function renderAnonymousForm\(\)/);
-    assert.match(player, /nameInput\.type = 'text'/);
-    assert.match(player, /dateInput\.type = 'date'/);
-    assert.match(player, /dateInput\.max = state\.quiz\.today/);
+test('학생 화면은 이름만 묻고 시험 일자는 오늘로 남긴다', () => {
+    assert.match(player, /function renderOneName\(\)/);
+    assert.match(player, /input\.className = 'q-name-input'/);
+    assert.match(player, /startButton = make\('button', 'q-name-go', '시작하기'\)/);
+    assert.match(player, /state\.examDate = data\.today \|\| ''/);
     assert.match(player, /exam_date: anonymous \? \(state\.examDate \|\| ''\) : ''/);
-    assert.doesNotMatch(player, /'이름이 없어요 · 익명으로 풀기'/);
-    assert.match(quizCss, /\.q-anon-form \{/);
+    // 시험 일자를 묻지 않고, 설명 문구도 두지 않는다.
+    assert.doesNotMatch(player, /type = 'date'/);
+    assert.doesNotMatch(player, /renderAnonymousForm/);
+    assert.doesNotMatch(player, /이름과 시험 일자만/);
+    assert.doesNotMatch(quizCss, /\.q-anon-form \{/);
+    assert.match(quizCss, /\.q-name-piece \{/);
+    assert.match(quizCss, /\.q-name-go \{/);
 });
 
 test('수업 없이 익명으로 받는 링크를 만들 수 있다', () => {

@@ -160,7 +160,7 @@
     <link rel="stylesheet" href="/static/css/styles.css?v=20261219-quiz-survey4">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-option2">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-banner1">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -2698,6 +2698,13 @@
                                 <button type="button" id="btn-quiz-clear-picked" class="btn btn-sm btn-outline quiz-clear-btn">선택 비우기</button>
                                 <label class="quiz-label" for="quiz-deploy-survey">풀기 전 설문</label>
                                 <select id="quiz-deploy-survey" class="form-control"></select>
+                                <label class="quiz-label" for="quiz-deploy-banner">상단 배너</label>
+                                <div class="quiz-banner-row">
+                                    <select id="quiz-deploy-banner" class="form-control"></select>
+                                    <button type="button" id="btn-quiz-banner-upload" class="btn btn-sm btn-outline">이미지 올리기</button>
+                                    <input type="file" id="quiz-banner-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+                                </div>
+                                <div id="quiz-deploy-banner-preview" class="quiz-banner-preview hidden"><img alt=""></div>
                                 <label class="quiz-label" for="quiz-deploy-minutes">닫는 때</label>
                                 <select id="quiz-deploy-minutes" class="form-control">
                                     <option value="10">10분 뒤</option>
@@ -3572,7 +3579,7 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261219-quiz-option2"></script>
+    <script src="/static/js/quiz_admin.js?v=20261219-quiz-banner1"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>

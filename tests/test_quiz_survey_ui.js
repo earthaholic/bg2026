@@ -47,8 +47,9 @@ test('설문은 만들기·수정만 staff가 하고 일반 선생님은 보기�
 });
 
 test('학생은 이름을 정한 뒤 설문을 먼저 하고 문제를 푼다', () => {
-    assert.match(player, /function appendSurveyNotice\(main\)/);
-    assert.match(player, /시작하기를 누르면 설문 ' \+ survey\.questions\.length \+ '문항을 먼저 해요/);
+    // 이름 화면에서는 설문을 미리 알리지 않는다. 설문 화면에서만 보인다.
+    assert.doesNotMatch(player, /appendSurveyNotice/);
+    assert.doesNotMatch(player, /시작하기를 누르면 설문/);
     assert.match(player, /fetch\('\/api\/quiz\/' \+ encodeURIComponent\(token\) \+ '\/enter'/);
     assert.match(player, /if \(body\.survey_required && !body\.survey_answered\) \{\n\s+startSurvey\(\);/);
     assert.match(player, /if \(state\.step === 'survey'\) return renderSurvey\(\);/);
@@ -59,13 +60,22 @@ test('학생은 이름을 정한 뒤 설문을 먼저 하고 문제를 푼다', 
     assert.match(player, /if \(state\.preview\) \{\n\s+beginQuiz\(\);/);
 });
 
+test('설문을 하는 동안은 이름을 다시 묻지 않는다', () => {
+    assert.match(player, /var ENTRY_KEY = 'quiz-entry:' \+ token;/);
+    assert.match(player, /function saveEntry\(\)/);
+    assert.match(player, /function restoreEntry\(\)/);
+    assert.match(player, /data\.survey && \(data\.survey\.questions \|\| \[\]\)\.length && restoreEntry\(\)/);
+    // 문제가 시작되거나 나가면 지운다.
+    assert.match(player, /state\.step = 'done';\n\s+clearEntry\(\);/);
+    assert.match(player, /function resetToStart\(\) \{\n\s+stopTimer\(\);\n\s+clearEntry\(\);/);
+});
+
 test('설문 응답은 설문을 낸 그 순간 저장된다', () => {
     assert.match(player, /'\/survey', \{\n\s+method: 'POST'/);
     assert.match(player, /if \(res\.status === 409\) return body;/);
     assert.match(player, /state\.step === 'question' \|\| state\.step === 'survey'/);
     assert.match(quizCss, /\.q-scale \{/);
     assert.match(quizCss, /\.q-scale-item\.on \{/);
-    assert.match(quizCss, /\.q-survey-notice \{/);
     assert.match(quizCss, /\.quiz-track\.survey i \{/);
 });
 

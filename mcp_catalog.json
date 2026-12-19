@@ -958,6 +958,19 @@
     "encoding": "none"
   },
   {
+    "name": "read_list_quiz_banners",
+    "method": "GET",
+    "path": "/api/user/quiz-banners",
+    "description": "조회 전용: /api/user/quiz-banners. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "locations": {},
+    "encoding": "none"
+  },
+  {
     "name": "read_public_quiz",
     "method": "GET",
     "path": "/api/quiz/{token}",

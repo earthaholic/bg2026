@@ -25,6 +25,9 @@ study_logs.csv
 # Runtime Logs (server_daemon.py)
 logs/
 
+# 올린 배너 이미지(런타임 파일)
+static/banners/
+
 # Oracle Wallet Sensitive Files (Keys & SSOS)
 wallet/
 

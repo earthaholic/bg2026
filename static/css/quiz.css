@@ -125,6 +125,27 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .q-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--q-dim); margin: 9px 2px 0; }
 
 /* 이름 선택 */
+
+/* 상단 배너: 낼 때 고른 이미지 */
+.quiz-banner { flex: none; background: #eef3fb; }
+.quiz-banner img { display: block; width: 100%; height: 96px; object-fit: cover; }
+
+/* 이름 입력 첫 화면: 질문 하나에 이름 칸 하나 */
+.quiz-enter { justify-content: center; }
+.q-set-name { font-size: 10.5px; color: var(--q-dim); }
+.q-ask-one { font-size: 17px; font-weight: 700; letter-spacing: -.02em; margin: 28px 0 10px; }
+.q-name-piece { display: flex; align-items: center; gap: 8px; height: 64px; background: #fff;
+    border: 1.5px solid var(--q-blue); border-radius: 16px; padding: 0 8px 0 16px;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .07); }
+.q-name-piece.idle { border-color: #e2e8f2; box-shadow: none; }
+.q-name-input { flex: 1; min-width: 0; height: 56px; border: 0; background: none; padding: 0;
+    font-size: 22px; font-weight: 700; letter-spacing: -.03em; color: var(--q-ink); font-family: inherit; }
+.q-name-input::placeholder { color: #c3ccd9; font-weight: 600; }
+.q-name-input:focus { outline: none; }
+.q-name-go { flex: none; height: 48px; padding: 0 20px; border-radius: 12px; background: var(--q-blue);
+    color: #fff; font-size: 14px; font-weight: 700; box-shadow: 0 3px 0 var(--q-blue-dark); }
+.q-name-go[disabled] { background: #e8ecf3; color: #a2adbd; box-shadow: 0 3px 0 #dbe1ea; }
+
 .q-hero { padding: 26px 20px 0; }
 .q-hero .level { display: inline-flex; font-size: 10.5px; font-weight: 700; color: #1d4ed8;
     background: #e8f0ff; border-radius: 999px; padding: 3px 9px; }
@@ -142,13 +163,6 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .q-name small { font-size: 10.5px; color: var(--q-dim); margin-left: 6px; font-weight: 500; }
 .q-anon { display: block; width: 100%; text-align: center; font-size: 12.5px; color: var(--q-blue);
     margin-top: 14px; text-decoration: underline; text-underline-offset: 3px; }
-
-/* 익명 응시 등록 (이름·시험 일자) */
-.q-anon-form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding: 16px;
-    background: #fff; border: 1.5px solid var(--q-line); border-radius: 16px; }
-.q-anon-note { font-size: 12px; color: var(--q-dim); line-height: 1.6; margin: 0; }
-.q-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: #475569; }
-.q-field .q-input { height: 50px; font-size: 15px; }
 
 /* 완료 */
 .q-done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
@@ -226,8 +240,3 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .q-scale-labels span { max-width: 46%; }
 .q-scale-labels span:last-child { text-align: right; }
 .q-text-wrap { margin-top: 4px; }
-.q-text-wrap .q-input { border-color: var(--q-amber); }
-
-/* 시작 전에 설문이 있다는 걸 알려 주는 줄 */
-.q-survey-notice { margin: -6px 0 16px; padding: 9px 12px; border-radius: 11px; background: #fff8ec;
-    border: 1px solid #f7d9a5; font-size: 12px; line-height: 1.5; color: #92610f; }

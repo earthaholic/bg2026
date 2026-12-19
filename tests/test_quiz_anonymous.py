@@ -89,15 +89,16 @@ class QuizAnonymousTests(unittest.TestCase):
         self.assertEqual(attempt['VersionId'], self.opened['version_no'] and attempt['VersionId'])
         self.assertTrue(attempt['VersionId'])
 
-    def test_anonymous_record_needs_name_and_past_date(self):
+    def test_anonymous_record_needs_only_a_name(self):
         with self.assertRaises(HTTPException) as caught:
             self.submit(name='')
         self.assertEqual(caught.exception.status_code, 400)
+        # 시험 일자를 보내지 않으면 오늘로 남긴다.
+        result = self.submit(name='오늘 학생', exam_date='')
+        self.assertEqual(result['exam_date'], date.today().isoformat())
+        # 오늘 이후 날짜는 그대로 막는다.
         with self.assertRaises(HTTPException) as caught:
-            self.submit(exam_date='')
-        self.assertEqual(caught.exception.status_code, 400)
-        with self.assertRaises(HTTPException) as caught:
-            self.submit(exam_date='2999-01-01')
+            self.submit(name='미래 학생', exam_date='2999-01-01')
         self.assertEqual(caught.exception.status_code, 400)
 
     def test_same_name_and_date_is_not_submitted_twice(self):
