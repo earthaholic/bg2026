@@ -196,16 +196,16 @@
         if (startButton) startButton.disabled = !canStart();
     }
 
-    /* 낼 때 고른 배너를 첫 화면 맨 위에 건다. */
-    function appendBanner() {
+    /* 낼 때 고른 배너를 받은 자리에 건다. */
+    function appendBanner(target, extraClass) {
         var banner = state.quiz && state.quiz.banner;
-        if (!banner || !banner.url) return;
-        var band = make('div', 'quiz-banner');
+        if (!banner || !banner.url || !target) return;
+        var band = make('div', 'quiz-banner' + (extraClass ? ' ' + extraClass : ''));
         var image = document.createElement('img');
         image.src = banner.url;
         image.alt = '';
         band.appendChild(image);
-        root.appendChild(band);
+        target.appendChild(band);
     }
 
     /* 이름 한 칸과 그 안의 시작 버튼. 이름을 적으면 버튼이 켜진다. */
@@ -235,19 +235,17 @@
 
     function renderName() {
         clear();
-        appendBanner();
         if (isAnonymousEntry()) return renderOneName();
+        appendBanner(root);
         renderRoster();
     }
 
     /* 익명 링크는 이름 한 칸만 묻는다. 시험 일자는 오늘로 남긴다. */
     function renderOneName() {
         var quiz = state.quiz;
-        // 문제지 이름은 배너가 있든 없든 늘 화면 맨 위에 둔다. 이름 칸만 가운데에 놓는다.
-        var head = make('div', 'quiz-set-head');
-        head.appendChild(make('div', 'q-set-name', quiz.title || '문제지'));
-        root.appendChild(head);
+        // 배너와 이름 칸을 한 덩어리로 묶어 화면 가운데에 놓는다.
         var main = make('div', 'quiz-main quiz-enter');
+        appendBanner(main, 'piece');
         main.appendChild(make('div', 'q-ask-one', '이름을 적어 주세요'));
         main.appendChild(namePiece());
         if (!quiz.open) {

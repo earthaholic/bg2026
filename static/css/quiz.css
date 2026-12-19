@@ -128,13 +128,13 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 
 /* 상단 배너: 낼 때 고른 이미지 */
 /* 배너는 비율을 지켜 전체를 보여 준다. 세로로 긴 이미지는 높이만 제한하고 좌우를 배경으로 채운다. */
-.quiz-banner { flex: none; display: flex; justify-content: center; background: var(--q-bg); }
+.quiz-banner { flex: none; background: var(--q-bg); }
 .quiz-banner img { display: block; width: 100%; height: auto; max-height: 40vh; object-fit: contain; }
+/* 이름 화면에서는 배너를 화면 폭 그대로 두고 이름 칸과 한 덩어리로 묶는다. */
+.quiz-banner.piece { margin: 0 -20px 24px; }
 
-/* 이름 입력 첫 화면: 질문 하나에 이름 칸 하나 */
+/* 이름 입력 첫 화면: 그림과 질문, 이름 칸 하나 */
 .quiz-enter { justify-content: center; }
-.quiz-set-head { flex: none; padding: 16px 20px 0; }
-.q-set-name { font-size: 10.5px; color: var(--q-dim); }
 .q-ask-one { font-size: 17px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 10px; }
 .q-name-piece { display: flex; align-items: center; gap: 8px; height: 64px; background: #fff;
     border: 1.5px solid var(--q-blue); border-radius: 16px; padding: 0 8px 0 16px;

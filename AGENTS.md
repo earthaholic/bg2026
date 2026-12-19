@@ -526,7 +526,7 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 ## 문제지 상단 배너
 - 배너는 이미지 한 장으로 만들어 두고(`QuizBanners`, `POST /api/user/quiz-banners`로 업로드) **낼 때만 고른다**. 배포 화면의 `#quiz-deploy-banner`가 `배너 없음`/배너 목록을 고르고, `/deploy`·`/open`의 `banner_id`(0=없음)로 넘긴다. 고른 배너는 `QuizDeployments.BannerId`에 남아 그 링크에만 붙는다.
 - 파일은 `static/banners/<uuid>.<ext>`에 두고 `/static/banners/...`로 내려 준다. jpg·png·webp·gif만 받고 3MB까지이며, 확장자가 아니라 파일 앞부분(매직 넘버)까지 확인한다. 올린 파일은 git에 넣지 않는다.
-- 학생 첫 화면은 배너 → 문제지 이름 → `이름을 적어 주세요` → 이름 칸(안에 `시작하기`) 순서다. 배너는 폭 100%, 높이는 그림 비율대로 두고 `40vh`까지만 제한하며 `object-fit: contain`으로 잘리지 않게 보여 주고, 배너를 고르지 않은 링크는 배너 없이 같은 화면이 나간다.
+- 학생 첫 화면(익명)은 배너 → `이름을 적어 주세요` → 이름 칸(안에 `시작하기`)이고, 배너와 이름 칸을 한 덩어리로 화면 가운데에 놓는다(`.quiz-banner.piece`). 문제지 이름은 이 화면에 두지 않는다. 배너는 화면 폭 그대로, 높이는 그림 비율대로 두고 `40vh`까지만 제한하며 `object-fit: contain`으로 잘리지 않게 보여 준다. 배너를 고르지 않은 링크는 이름 칸만 가운데에 나가고, 명단 링크는 배너를 맨 위에 두고 명단을 보여 준다.
 - 배너를 지워도 이미 낸 링크는 배너 없이 그대로 열린다(`public_banner`가 없는 것으로 본다).
 - 검증: `tests/test_quiz_banner.py`, `node --test tests/test_quiz_banner_ui.js`.
 
