@@ -516,7 +516,8 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 설문은 **낼 때만 고른다**. 배포 화면의 `#quiz-deploy-survey`가 `설문 없음`/설문 목록을 고르고, `/deploy`·`/open`의 `survey_id`(0=없음)로 넘긴다. 고른 설문은 `QuizDeployments.SurveyVersionId`에 굳혀 그 링크에만 적용된다. 문제지에는 설문을 붙이지 않는다.
 - 초안에 설문 절이 있으면 설문을 만들어 두기만 하고(가져오기 결과의 `draft_survey`), 어느 링크에 쓸지는 낼 때 고른다. `QuizSets.SurveyId`는 더 쓰지 않는다(시작 시 0으로 정리).
 - 문항 유형은 `choice`(하나 고르기)·`multi`(여러 개 고르기)·`scale`(1~5 단계)·`text`(한 줄 쓰기) 네 가지이며 정답·점수·채점은 두지 않는다. 문항마다 필수 여부를 정한다.
-- 학생 순서: 이름(익명이면 이름 한 칸) → `POST /api/quiz/{token}/enter`(응시자 확인) → 설문 → `POST /api/quiz/{token}/survey`(즉시 저장) → `POST /api/quiz/{token}/start`(이때 풀이 제한 시간 시작) → 문항. 설문이 제한 시간을 먹지 않는다.
+- 학생 순서: 이름(익명이면 이름 한 칸) → `POST /api/quiz/{token}/enter`(응시자 확인) → 설문 → `POST /api/quiz/{token}/survey`(즉시 저장) → 준비 안내 화면 → `POST /api/quiz/{token}/start`(이때 풀이 제한 시간 시작) → 문항. 설문이 제한 시간을 먹지 않는다.
+- 설문을 낸 뒤에는 `state.step = 'ready'`인 준비 안내 화면(`renderReady`)을 한 번 보여 준다. `이제 문제를 풀어요` / `설문에 답해 주셔서 고맙습니다.` / `꼭 참여하는 학생이 직접 풀어 주세요.` / `준비가 되면 눌러 주세요` + `시작하기` 버튼이며, 이 버튼을 눌러야 `/start`가 불려 풀이 시간이 걸린다. 설문을 이미 낸 사람이 다시 들어와도 이 화면을 거치고, 설문이 없는 링크는 이 화면 없이 바로 문제로 간다.
 - 같은 배포·응시자가 설문을 두 번 내면 409이고, 이미 설문을 낸 사람이 다시 들어오면 설문을 건너뛰고 문제로 간다. 테스트 풀기(`preview`)는 설문을 보여 주되 저장하지 않는다.
 - 설문이 있는 링크는 적어 둔 이름을 `sessionStorage`(`quiz-entry:{토큰}`)에 잠깐 남긴다. 새로고침·재입장하면 이름을 다시 묻지 않고 `/enter`부터 이어 간다. 문제를 내거나 나가면 지워서 다음 사람이 앞사람 이름을 물려받지 않는다.
 - 결과는 `GET /api/user/quiz-deployments/{id}/results`의 `survey`(문항별 분포·응답자별 답)를 결과 화면 `설문` 탭에서 보고 `설문 CSV 저장`으로 내려받는다. `GET /api/user/surveys/{id}/results`는 문항이 바뀐 버전을 나눠 보여 주는 누적 결과다.
