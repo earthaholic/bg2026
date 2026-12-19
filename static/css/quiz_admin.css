@@ -423,5 +423,5 @@
 .quiz-banner-row { display: flex; gap: .4rem; align-items: center; }
 .quiz-banner-row .form-control { flex: 1; min-width: 0; }
 .quiz-banner-row .btn { flex: none; white-space: nowrap; }
-.quiz-banner-preview { margin-top: .4rem; border-radius: .5rem; overflow: hidden; background: var(--surface-2, #f1f4f9); }
-.quiz-banner-preview img { display: block; width: 100%; max-height: 96px; object-fit: cover; }
+.quiz-banner-preview { margin-top: .4rem; border-radius: .5rem; overflow: hidden; }
+.quiz-banner-preview img { display: block; width: 100%; height: auto; max-height: 140px; object-fit: contain; }

@@ -39,7 +39,7 @@ test('학생 첫 화면 위에 배너를 건다', () => {
     assert.match(player, /image\.src = banner\.url;/);
     assert.match(player, /clear\(\);\n\s+appendBanner\(\);/);
     assert.match(quizCss, /\.quiz-banner \{/);
-    assert.match(quizCss, /\.quiz-banner img \{[^}]*object-fit: cover;/);
+    // 세로로 긴 배너도 잘리지 않게 비율을 지켜 보여 준다.\n    assert.match(quizCss, /\.quiz-banner img \{[^}]*max-height: 40vh;/);\n    assert.match(quizCss, /\.quiz-banner img \{[^}]*object-fit: contain;/);
 });
 
 test('배너가 없어도 문제지 이름은 맨 위에 둔다', () => {
