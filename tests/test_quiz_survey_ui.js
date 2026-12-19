@@ -63,13 +63,15 @@ test('학생은 이름을 정한 뒤 설문을 먼저 하고 문제를 푼다', 
 test('설문을 낸 뒤 문제로 넘어가기 전 안내 화면을 한 번 보여 준다', () => {
     assert.match(player, /if \(state\.step === 'ready'\) return renderReady\(\);/);
     assert.match(player, /function showReady\(\) \{\n\s+state\.step = 'ready';/);
-    assert.match(player, /'이제 문제를 풀어요'/);
-    assert.match(player, /설문에 답해 주셔서 고맙습니다\./);
-    assert.match(player, /꼭 참여하는 학생이 직접 풀어 주세요\./);
-    assert.match(player, /'준비가 되면 눌러 주세요'/);
+    // 문장을 구 단위로 끊어 큰 글씨로 한 줄씩 쌓는다.
+    assert.match(player, /readyLines\('q-ready-lead', \['수업관련 설문조사가', '끝났습니다\.'\]\)/);
+    assert.match(player, /readyLines\('q-ready-lead', \['이제 문해력 레벨테스트를', '진행합니다\.'\]\)/);
+    assert.match(player, /'꼭 수업에 참여하는 학생이', '테스트를 직접 할 수', '있도록 해주세요\.'/);
+    assert.match(player, /readyLines\('q-ready-hint', \['준비가 되면', '시작하기 버튼을 눌러주세요'\]\)/);
     // 이 화면에서 시작하기를 눌러야 풀이 시간이 걸린다.
     assert.match(player, /go\.addEventListener\('click', beginQuiz\)/);
-    assert.match(quizCss, /\.q-ready-title \{/);
+    assert.match(quizCss, /\.q-ready-lead \{ font-size: 27px/);
+    assert.match(quizCss, /\.q-ready \{[^}]*text-align: left;/);
     assert.match(quizCss, /\.q-ready-foot \.quiz-btn \{ width: 100%; \}/);
 });
 

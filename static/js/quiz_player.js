@@ -559,16 +559,27 @@
         render();
     }
 
+    /* 안내 화면 문구를 구 단위로 끊어 한 줄씩 쌓는다. */
+    function readyLines(className, lines) {
+        var box = make('div', className);
+        (lines || []).forEach(function (line) {
+            box.appendChild(make('div', null, line));
+        });
+        return box;
+    }
+
     function renderReady() {
         clear();
         var main = make('div', 'quiz-main quiz-enter q-ready');
-        main.appendChild(make('div', 'q-ready-title', '이제 문제를 풀어요'));
-        main.appendChild(make('p', 'q-ready-line', '설문에 답해 주셔서 고맙습니다.'));
-        main.appendChild(make('p', 'q-ready-line', '꼭 참여하는 학생이 직접 풀어 주세요.'));
+        // 문장을 구 단위로 끊어 큰 글씨로 한 줄씩 보여 준다.
+        main.appendChild(readyLines('q-ready-lead', ['수업관련 설문조사가', '끝났습니다.']));
+        main.appendChild(readyLines('q-ready-lead', ['이제 문해력 레벨테스트를', '진행합니다.']));
+        main.appendChild(readyLines('q-ready-note',
+            ['꼭 수업에 참여하는 학생이', '테스트를 직접 할 수', '있도록 해주세요.']));
         root.appendChild(main);
 
         var foot = make('div', 'quiz-foot q-ready-foot');
-        foot.appendChild(make('p', 'q-ready-hint', '준비가 되면 눌러 주세요'));
+        foot.appendChild(readyLines('q-ready-hint', ['준비가 되면', '시작하기 버튼을 눌러주세요']));
         var go = make('button', 'quiz-btn', '시작하기');
         go.type = 'button';
         go.addEventListener('click', beginQuiz);
