@@ -27,14 +27,14 @@ test('풀이 시간 제한 없음을 고를 수 있다', () => {
     assert.match(admin, /wanted === '0' \? '시간 제한 없음' : '풀이 ' \+ wanted \+ '분'/);
     assert.match(admin, /function timeLimitLabel\(minutes\) \{/);
     assert.match(admin, /return value > 0 \? value \+ '분' : '제한 없음';/);
-    assert.match(admin, /\+ ' · 풀이 ' \+ timeLimitLabel\(state\.set\.time_limit_minutes\);/);
+    assert.match(admin, /\+ ' · 풀이 ' \+ timeLimitLabel\(state\.set\.time_limit_minutes\)/);
     assert.match(admin, /풀이 시간은 제한이 없습니다\./);
     // 제한이 없으면 링크 닫는 시간 경고를 띄우지 않는다.
     assert.match(admin, /hint\.classList\.remove\('is-warn'\);/);
 });
 
 test('배포 요약에 풀이 시간이 보인다', () => {
-    assert.match(admin, /\+ ' · 풀이 ' \+ timeLimitLabel\(state\.set\.time_limit_minutes\);/);
+    assert.match(admin, /\+ ' · 풀이 ' \+ timeLimitLabel\(state\.set\.time_limit_minutes\)/);
 });
 
 test('학생은 시작할 때 서버에 시작 시각을 남긴다', () => {

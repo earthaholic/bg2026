@@ -43,6 +43,24 @@ for key, words in TYPE_ALIASES:
     for word in words:
         TYPE_LABEL_TO_KEY[word.replace(' ', '')] = key
 
+# 설문 문항 유형(문제지 뒤에 붙는 `설문:` 절).
+SURVEY_TYPE_ALIASES = [
+    ('choice', ('하나고르기', '단일선택', '객관식', '선택')),
+    ('multi', ('여러개고르기', '복수선택', '다중선택', '복수')),
+    ('scale', ('1~5단계', '1~5', '5단계', '단계', '척도', '리커트')),
+    ('text', ('한줄쓰기', '한줄', '주관식', '의견', 'text')),
+]
+SURVEY_TYPE_LOOKUP: Dict[str, str] = {}
+for _key, _words in SURVEY_TYPE_ALIASES:
+    for _word in _words:
+        SURVEY_TYPE_LOOKUP[_word.replace(' ', '').lower()] = _key
+SURVEY_LABELS = {'choice': '하나 고르기', 'multi': '여러 개 고르기',
+                 'scale': '1~5 단계', 'text': '한 줄 쓰기'}
+SURVEY_META_RE = re.compile(r'^(설문|설문지|survey)\s*[:：]\s*(.*)$', re.IGNORECASE)
+SURVEY_INTRO_RE = re.compile(r'^(설문\s*안내|안내|intro)\s*[:：]\s*(.*)$', re.IGNORECASE)
+SCALE_ENDS_RE = re.compile(r'^(양끝|양\s*끝|척도|scale)\s*[:：]\s*(.*)$', re.IGNORECASE)
+SURVEY_OPTIONAL_RE = re.compile(r'[\(\[]\s*(선택|필수\s*아님|optional)\s*[\)\]]', re.IGNORECASE)
+
 TYPE_HINT_RE = re.compile(r'[\[\(（]\s*([^\]\)）]{1,12})\s*[\]\)）]')
 QUESTION_RE = re.compile(r'^(?:#+\s*)?(?:Q\s*)?(\d{1,2})\s*[.)．]\s*(.*)$')
 OPTION_MARK_RE = re.compile(r'^[-*•·]\s+(.+)$')
@@ -75,6 +93,20 @@ def _type_from_text(text: str) -> Optional[str]:
 
 def _strip_type_hint(text: str) -> str:
     return TYPE_HINT_RE.sub(' ', text or '').strip()
+
+
+def _survey_type_from_text(text: str) -> Optional[str]:
+    for match in TYPE_HINT_RE.finditer(text or ''):
+        key = match.group(1).replace(' ', '').lower()
+        if key in SURVEY_TYPE_LOOKUP:
+            return SURVEY_TYPE_LOOKUP[key]
+    return None
+
+
+def _strip_survey_optional(text: str) -> Tuple[str, bool]:
+    """`(선택)` 표시를 떼고, 필수인지 아닌지를 돌려준다."""
+    source = text or ''
+    return SURVEY_OPTIONAL_RE.sub(' ', source).strip(), bool(SURVEY_OPTIONAL_RE.search(source))
 
 
 def _circled_index(value: str) -> Optional[int]:
@@ -199,6 +231,44 @@ def _finalize(block: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _finalize_survey(block: Dict[str, Any]) -> Dict[str, Any]:
+    """설문 블록을 저장할 문항 모양으로 다듬는다. 정답·점수는 두지 않는다."""
+    prompt = ' '.join(part for part in block['prompt'] if part).strip()
+    prompt = SURVEY_OPTIONAL_RE.sub(' ', prompt).strip()
+    if not prompt:
+        raise DraftError(block['line'], '설문 질문을 적어 주세요.')
+    options = [item for item in block['options'] if item]
+    question_type = block['type']
+    if question_type is None:
+        # 유형 표기가 없으면 모양으로 짐작한다: 보기가 있으면 고르기, 없으면 한 줄 쓰기.
+        question_type = 'choice' if len(options) >= 2 else 'text'
+    if question_type in ('choice', 'multi') and len(options) < 2:
+        raise DraftError(block['line'], '설문 보기를 두 개 이상 적어 주세요.')
+    if question_type in ('scale', 'text'):
+        options = []
+    return {
+        'type': question_type,
+        'prompt': prompt,
+        'options': options,
+        'scale_min_label': block.get('scale_min_label', ''),
+        'scale_max_label': block.get('scale_max_label', ''),
+        'is_required': not block.get('optional', False),
+    }
+
+
+def normalize_survey_question(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """JSON으로 받은 설문 문항도 한글 유형 이름을 알아듣게 다듬는다."""
+    data = dict(raw or {})
+    declared = str(data.get('type') or '').strip()
+    key = SURVEY_TYPE_LOOKUP.get(declared.replace(' ', '').lower())
+    if key:
+        data['type'] = key
+    data['prompt'] = str(data.get('prompt') or '').strip()
+    data['options'] = [str(item).strip() for item in (data.get('options') or []) if str(item).strip()]
+    data['is_required'] = bool(data.get('is_required', True))
+    return data
+
+
 def parse_draft(text: str) -> Dict[str, Any]:
     """초안 전체를 제목·도서 정보와 문항 목록으로 바꾼다."""
     if not (text or '').strip():
@@ -207,8 +277,30 @@ def parse_draft(text: str) -> Dict[str, Any]:
 
     meta: Dict[str, str] = {}
     blocks: List[Dict[str, Any]] = []
+    survey_blocks: List[Dict[str, Any]] = []
     current: Optional[Dict[str, Any]] = None
     expected_no = 1
+    in_survey = False
+
+    def start_survey_block(line_no: int, header: str) -> Dict[str, Any]:
+        cleaned, optional = _strip_survey_optional(header)
+        declared = _survey_type_from_text(cleaned)
+        hint = TYPE_HINT_RE.search(cleaned)
+        if hint and declared is None:
+            raise DraftError(
+                line_no,
+                "설문 문항 유형은 [하나 고르기]·[여러 개 고르기]·[1~5 단계]·[한 줄 쓰기] 중에서 골라 주세요. ([%s] 는 알 수 없습니다)"
+                % hint.group(1).strip())
+        rest = _strip_type_hint(cleaned).strip()
+        return {
+            'line': line_no,
+            'type': declared,
+            'optional': optional,
+            'prompt': [rest] if rest else [],
+            'options': [],
+            'scale_min_label': '',
+            'scale_max_label': '',
+        }
 
     def start_block(line_no: int, header: str) -> Dict[str, Any]:
         declared = _type_from_text(header)
@@ -244,7 +336,7 @@ def parse_draft(text: str) -> Dict[str, Any]:
             if not line:
                 continue
 
-        meta_match = META_RE.match(line) if current is None and not blocks else None
+        meta_match = META_RE.match(line) if current is None and not blocks and not in_survey else None
         if meta_match:
             key = meta_match.group(1).lower()
             value = meta_match.group(2).strip()
@@ -256,10 +348,30 @@ def parse_draft(text: str) -> Dict[str, Any]:
                 meta['level_label'] = value
             continue
 
+        survey_match = SURVEY_META_RE.match(line)
+        if survey_match:
+            meta['survey_title'] = survey_match.group(2).strip()
+            in_survey = True
+            current = None
+            expected_no = 1
+            continue
+        if in_survey and current is None and not survey_blocks:
+            intro_match = SURVEY_INTRO_RE.match(line)
+            if intro_match:
+                meta['survey_intro'] = intro_match.group(2).strip()
+                continue
+
         question_match = QUESTION_RE.match(line)
         if question_match:
             number = int(question_match.group(1))
             header = question_match.group(2).strip()
+            if in_survey:
+                if (current is None or TYPE_HINT_RE.search(header) is not None
+                        or number == expected_no):
+                    current = start_survey_block(index, header)
+                    survey_blocks.append(current)
+                    expected_no = number + 1
+                    continue
             new_question = False
             if current is None:
                 new_question = True
@@ -275,6 +387,30 @@ def parse_draft(text: str) -> Dict[str, Any]:
 
         if current is None:
             raise DraftError(index, '`1. [객관식] ...` 처럼 문항 번호로 시작해 주세요.')
+
+        if in_survey:
+            ends_match = SCALE_ENDS_RE.match(line)
+            if ends_match:
+                pieces = [piece.strip() for piece in ends_match.group(2).split('/') if piece.strip()]
+                if len(pieces) == 2:
+                    current['scale_min_label'], current['scale_max_label'] = pieces
+                    continue
+            options_match = OPTIONS_PREFIX_RE.match(line)
+            if options_match:
+                current['options'].extend(_tokens(options_match.group(2)))
+                continue
+            circled = _circled_index(line)
+            if circled is not None:
+                current['options'].append(line[len(CIRCLED[circled]):].strip(' .)').strip())
+                continue
+            option_match = OPTION_MARK_RE.match(line)
+            if option_match:
+                current['options'].append(option_match.group(1).strip())
+                continue
+            if re.match(r'^\d{1,2}\s*[.)]\s', line):
+                raise DraftError(index, '설문 보기는 `- ` 로 적어 주세요. 숫자로 시작하는 줄은 새 질문 번호로 읽힙니다.')
+            current['prompt'].append(line)
+            continue
 
         answer_match = ANSWER_PREFIX_RE.match(line)
         if answer_match:
@@ -309,11 +445,15 @@ def parse_draft(text: str) -> Dict[str, Any]:
         raise DraftError(0, '문항을 찾지 못했습니다. `1. [객관식] 문제` 형식으로 적어 주세요.')
 
     questions = [_finalize(block) for block in blocks]
+    survey_questions = [_finalize_survey(block) for block in survey_blocks]
     return {
         'title': meta.get('title', ''),
         'book_title': meta.get('book_title', ''),
         'level_label': meta.get('level_label', ''),
         'questions': questions,
+        'survey_title': meta.get('survey_title', ''),
+        'survey_intro': meta.get('survey_intro', ''),
+        'survey_questions': survey_questions,
     }
 
 
@@ -354,11 +494,20 @@ def parse_json(text: str) -> Dict[str, Any]:
         meta = {}
     if not isinstance(questions, list) or not questions:
         raise DraftError(0, '문항 목록이 비어 있습니다.')
+    survey = meta.get('survey') if isinstance(meta, dict) else None
+    survey = survey if isinstance(survey, dict) else {}
+    survey_questions = survey.get('questions') or []
+    if not isinstance(survey_questions, list):
+        survey_questions = []
     return {
         'title': str(meta.get('title') or ''),
         'book_title': str(meta.get('book_title') or ''),
         'level_label': str(meta.get('level_label') or ''),
         'questions': [normalize_question(item) for item in questions if isinstance(item, dict)],
+        'survey_title': str(survey.get('title') or ''),
+        'survey_intro': str(survey.get('intro') or ''),
+        'survey_questions': [normalize_survey_question(item)
+                             for item in survey_questions if isinstance(item, dict)],
     }
 
 
@@ -378,4 +527,12 @@ def format_summary(parsed: Dict[str, Any]) -> str:
     for index, item in enumerate(questions, start=1):
         rows.append('%d. [%s] %s' % (index, label.get(item['type'], item['type']),
                                     item['prompt'][:40]))
+    survey_questions = parsed.get('survey_questions') or []
+    if survey_questions:
+        title = parsed.get('survey_title') or '(이름 없음)'
+        rows.append('설문 %d문항 · %s' % (len(survey_questions), title))
+        for index, item in enumerate(survey_questions, start=1):
+            rows.append('S%d. [%s] %s%s' % (index, SURVEY_LABELS.get(item['type'], item['type']),
+                                           item['prompt'][:40],
+                                           '' if item.get('is_required', True) else ' (선택)'))
     return '\n'.join(rows)

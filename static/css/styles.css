@@ -6606,3 +6606,16 @@ button.btn[disabled] {
 .student-quiz-record-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .82rem; }
 .student-quiz-record-head strong { color: var(--text-main); }
 .student-quiz-record-meta { margin-top: .2rem; font-size: .74rem; color: var(--text-dim); }
+
+/* 학생 상세·월말보고: 풀기 전 설문 응답 */
+.student-survey-answer { display: flex; gap: .5rem; margin-top: .3rem; font-size: .78rem; line-height: 1.5; }
+.student-survey-answer span { flex: none; max-width: 55%; color: var(--text-dim); }
+.student-survey-answer b { font-weight: 600; color: var(--text-main); }
+.monthly-survey-item { padding: .5rem 0; border-bottom: 1px solid var(--border-color); }
+.monthly-survey-item:last-of-type { border-bottom: none; }
+.monthly-survey-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.monthly-survey-head b { font-size: .78rem; font-weight: 600; color: var(--text-main); }
+.monthly-survey-head span { font-size: .72rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.monthly-survey-answer { display: flex; gap: .5rem; margin-top: .25rem; font-size: .76rem; line-height: 1.5; }
+.monthly-survey-answer span { flex: none; max-width: 52%; color: var(--text-muted); }
+.monthly-survey-answer b { font-weight: 600; color: var(--text-main); }

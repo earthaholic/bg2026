@@ -827,6 +827,137 @@
     "encoding": "none"
   },
   {
+    "name": "read_list_surveys",
+    "method": "GET",
+    "path": "/api/user/surveys",
+    "description": "조회 전용: /api/user/surveys. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "default": "",
+          "title": "Q"
+        }
+      },
+      "additionalProperties": false
+    },
+    "locations": {
+      "q": "query"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_get_survey",
+    "method": "GET",
+    "path": "/api/user/surveys/{survey_id}",
+    "description": "조회 전용: /api/user/surveys/{survey_id}. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "integer",
+          "title": "Survey Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ]
+    },
+    "locations": {
+      "survey_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_get_survey_results",
+    "method": "GET",
+    "path": "/api/user/surveys/{survey_id}/results",
+    "description": "조회 전용: /api/user/surveys/{survey_id}/results. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "integer",
+          "title": "Survey Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ]
+    },
+    "locations": {
+      "survey_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_get_survey_comparison",
+    "method": "GET",
+    "path": "/api/user/surveys/{survey_id}/comparison",
+    "description": "조회 전용: /api/user/surveys/{survey_id}/comparison. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "integer",
+          "title": "Survey Id"
+        },
+        "before_deployment_id": {
+          "type": "integer",
+          "default": 0,
+          "title": "Before Deployment Id"
+        },
+        "after_deployment_id": {
+          "type": "integer",
+          "default": 0,
+          "title": "After Deployment Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ]
+    },
+    "locations": {
+      "survey_id": "path",
+      "before_deployment_id": "query",
+      "after_deployment_id": "query"
+    },
+    "encoding": "none"
+  },
+  {
+    "name": "read_student_survey_responses",
+    "method": "GET",
+    "path": "/api/user/students/{student_id}/survey-responses",
+    "description": "조회 전용: /api/user/students/{student_id}/survey-responses. 기존 로그인 계정 권한과 조회 범위를 적용합니다. 학생이 낸 설문 응답. 익명으로 냈다가 나중에 학생으로 연결한 응답도 함께 준다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "student_id": {
+          "type": "integer",
+          "title": "Student Id"
+        },
+        "limit": {
+          "type": "integer",
+          "default": 10,
+          "title": "Limit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "student_id"
+      ]
+    },
+    "locations": {
+      "student_id": "path",
+      "limit": "query"
+    },
+    "encoding": "none"
+  },
+  {
     "name": "read_public_quiz",
     "method": "GET",
     "path": "/api/quiz/{token}",

@@ -510,3 +510,33 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 반이 많아도 세로로 길어지지 않도록 `#quiz-deploy-classes`는 **한 줄 가로 스크롤**(`flex-wrap: nowrap; overflow-x: auto`)로 두고, 칩은 `flex: 0 0 auto`로 고정 폭을 쓴다.
 - 머리줄(`.quiz-class-picker-head`)에 `반으로 담기 · N개 · 접기/펼치기`를 두고 `state.classesCollapsed`로 숨긴다(`.quiz-class-picker.is-collapsed .quiz-deploy-classes { display:none }`). 검색어는 학생 목록과 반 칩을 함께 거른다.
 - 검증: `node --test tests/test_quiz_deploy_students_ui.js`(반이 많아도 한 줄·접기, 검색어로 반 좁히기).
+
+## 문제지 풀기 전 설문
+- 설문은 문제지와 따로 만드는 자산(`QuizSurveys`)이고, 문제지에는 `QuizSets.SurveyId` 하나를 붙인다. 같은 설문을 여러 문제지가 쓰고 응답은 설문 기준으로 모인다. 만들기·수정·삭제는 `get_current_staff`, 조회·결과는 로그인 사용자다.
+- 문항 유형은 `choice`(하나 고르기)·`multi`(여러 개 고르기)·`scale`(1~5 단계)·`text`(한 줄 쓰기) 네 가지이며 정답·점수·채점은 두지 않는다. 문항마다 필수 여부를 정한다.
+- 학생 순서: 이름(익명이면 이름·시험 일자) → `POST /api/quiz/{token}/enter`(응시자 확인) → 설문 → `POST /api/quiz/{token}/survey`(즉시 저장) → `POST /api/quiz/{token}/start`(이때 풀이 제한 시간 시작) → 문항. 설문이 제한 시간을 먹지 않는다.
+- 같은 배포·응시자가 설문을 두 번 내면 409이고, 이미 설문을 낸 사람이 다시 들어오면 설문을 건너뛰고 문제로 간다. 테스트 풀기(`preview`)는 설문을 보여 주되 저장하지 않는다.
+- `ensure_survey_version()`이 배포 시점 문항을 `QuizSurveyVersions`에 굳히고 `QuizDeployments.SurveyVersionId`에 남긴다. 나중에 설문을 고쳐도 그 링크가 쓰는 문항과 지난 응답의 분포는 그대로다.
+- 결과는 `GET /api/user/quiz-deployments/{id}/results`의 `survey`(문항별 분포·응답자별 답)를 결과 화면 `설문` 탭에서 보고 `설문 CSV 저장`으로 내려받는다. `GET /api/user/surveys/{id}/results`는 문항이 바뀐 버전을 나눠 보여 주는 누적 결과다.
+- 문제지 삭제(`force`)는 그 링크로 받은 설문 응답도 함께 지운다. 설문 삭제는 응답이나 붙은 문제지가 있으면 `force=true`가 필요하고, 지우면 문제지에서 설문이 떨어진다.
+- 검증: `tests/test_quiz_survey.py`, `node --test tests/test_quiz_survey_ui.js`.
+
+## 문제지 초안의 설문 절
+- 초안 맨 끝 `설문: 이름` 줄 뒤의 번호 문항은 설문으로 읽습니다. `설문 안내:` 는 학생 화면 안내, 유형은 `[하나 고르기]`·`[여러 개 고르기]`·`[1~5 단계]`·`[한 줄 쓰기]`, 1~5 단계의 두 끝은 `양끝: A / B`, 질문 끝 `(선택)`은 답하지 않아도 넘어갑니다.
+- `quiz_draft.parse_draft/parse_json`이 `survey_title`·`survey_intro`·`survey_questions`를 함께 돌려주고, `format_summary`가 설문 줄을 덧붙입니다. JSON 초안은 `survey` 키를 씁니다.
+- `quiz_save_import`는 초안에 설문이 있으면 `quiz_survey.save_draft_survey()`로 **새 설문을 만들어** 그 문제지에 붙입니다. 이미 붙어 있던 설문은 링크만 떨어집니다(설문 자체는 남습니다). 화면·CLI가 같은 길을 씁니다.
+- 화면의 **AI에게 맡기기**는 `풀기 전 설문도 함께 만들기`를 체크했을 때만 요청 문구에 설문 형식을 넣습니다. 초안 가져오기 결과는 `서베이 N문항`을 함께 알립니다.
+- 규칙 원본은 `docs/문제지_초안_규칙.md` 5장이며 `/quiz-guide`·`/quiz-guide.txt`가 그대로 내려 줍니다.
+- 검증: `tests/test_quiz_draft.py`의 `DraftSurveyTests`, `tests/test_quiz_survey.py`의 `test_import_draft_creates_and_attaches_survey`.
+
+## 학생 상세·월말보고의 설문 응답
+- `GET /api/user/students/{student_id}/survey-responses?limit=`(로그인 사용자)가 최근 설문 응답과 문항별 답을 줍니다. 학생 번호는 rowid·Id 둘 다 받고 rowid를 먼저 봅니다.
+- 익명으로 냈다가 학생으로 연결한 응답도 함께 나옵니다(`QuizAttempts.LinkedStudentRowId`와 배포·이름·시험 일자가 같은 응답).
+- 학생 상세의 `#student-survey-records-section`, 월말보고의 `#monthly-report-survey-summary`가 이 API를 씁니다. 월말보고 패널은 참고용이며 문자 문구에 자동으로 들어가지 않습니다.
+- 검증: `tests/test_quiz_survey.py`의 `test_student_survey_responses_are_listed`, `node --test tests/test_quiz_survey_ui.js`.
+
+## 설문 읽기 전·후 비교
+- `GET /api/user/surveys/{survey_id}/comparison?before_deployment_id=&after_deployment_id=`가 응답이 있는 배포 목록과 두 링크의 문항별 분포·학생별 답 변화를 줍니다. 두 번 이상 받은 설문에서만 비교가 됩니다.
+- 같은 학생은 `StudentRowId`로, 익명 응답은 이름으로 맞춥니다. 두 링크가 같은 설문 버전일 때만 학생별 변화를 세고, 다르면 분포만 보여 줍니다.
+- 화면은 설문 누적 결과의 `#quiz-survey-compare-card`이며 `읽기 전`·`읽기 후` 선택 후 `비교하기`로 다시 조회합니다.
+- 검증: `tests/test_quiz_survey.py`의 `test_comparison_shows_what_changed`, `node --test tests/test_quiz_survey_ui.js`.

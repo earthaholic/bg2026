@@ -24,10 +24,15 @@
         preview: false,
         deadline: 0,
         timerId: null,
-        timedOut: false
+        timedOut: false,
+        surveyIndex: 0,
+        surveyAnswers: {},
+        surveyStartedAt: 0,
+        surveySaving: false
     };
 
     var startButton = null;
+    var surveyNextButton = null;
 
     function make(tag, className, text) {
         var node = document.createElement(tag);
@@ -112,10 +117,15 @@
                 }
                 if (data.preview) {
                     state.preview = true;
-                    state.step = 'question';
                     state.index = 0;
                     state.answers = {};
                     state.startedAt = Date.now();
+                    // 테스트 풀기는 설문도 학생 화면 그대로 보여 주되 저장하지 않는다.
+                    if (data.survey && (data.survey.questions || []).length) {
+                        startSurvey();
+                        return;
+                    }
+                    state.step = 'question';
                 }
                 render();
             })
@@ -124,6 +134,7 @@
 
     function render() {
         if (state.step === 'name') return renderName();
+        if (state.step === 'survey') return renderSurvey();
         if (state.step === 'question') return renderQuestion();
         if (state.step === 'done') return renderDone();
         return showError('알 수 없는 상태입니다.');
@@ -137,6 +148,7 @@
     }
 
     function canStart() {
+        if (state.preview) return true;
         if (isAnonymousEntry()) {
             return String(state.studentName || '').trim().length > 0 && !!state.examDate;
         }
@@ -186,6 +198,15 @@
         return box;
     }
 
+    /* 시작하면 먼저 설문이 나온다는 것을 미리 알려 준다. */
+    function appendSurveyNotice(main) {
+        var survey = state.quiz && state.quiz.survey;
+        if (!survey || !(survey.questions || []).length) return;
+        main.appendChild(make('p', 'q-survey-notice',
+            (survey.intro ? survey.intro + ' ' : '')
+            + '시작하기를 누르면 설문 ' + survey.questions.length + '문항을 먼저 해요.'));
+    }
+
     function renderName() {
         clear();
         var quiz = state.quiz;
@@ -201,10 +222,12 @@
         if (open) {
             main.appendChild(make('div', 'q-ask', '이름을 적어 주세요'));
             main.appendChild(make('p', 'q-sub', '이름과 시험 일자만 적으면 시작할 수 있어요'));
+            appendSurveyNotice(main);
             main.appendChild(renderAnonymousForm());
         } else {
             main.appendChild(make('div', 'q-ask', '누구세요?'));
             main.appendChild(make('p', 'q-sub', '목록에서 내 이름을 골라 주세요'));
+            appendSurveyNotice(main);
 
             var roster = make('div', 'q-roster');
             (quiz.students || []).forEach(function (student) {
@@ -257,16 +280,285 @@
         root.appendChild(foot);
     }
 
-    function startQuiz() {
-        if (!canStart()) return;
+    /* ------------------------------------------------ 풀기 전 설문 */
+
+    /* 설문은 문제를 풀기 전에 한다. 설문을 낸 뒤에 풀이 시간을 걸어 설문이 시간을 먹지 않는다. */
+    function surveyQuestions() {
+        return (state.quiz && state.quiz.survey && state.quiz.survey.questions) || [];
+    }
+
+    function currentSurveyQuestion() {
+        return surveyQuestions()[state.surveyIndex] || null;
+    }
+
+    function surveyAnswerOf(question) {
+        return state.surveyAnswers[String(question.id)];
+    }
+
+    function setSurveyAnswer(question, value) {
+        state.surveyAnswers[String(question.id)] = value;
+    }
+
+    function isSurveyAnswered(question) {
+        if (!question) return false;
+        var value = surveyAnswerOf(question);
+        switch (question.type) {
+            case 'choice': return typeof value === 'number' && value >= 0;
+            case 'multi': return Array.isArray(value) && value.length > 0;
+            case 'scale': return typeof value === 'number' && value > 0;
+            case 'text': return String(value === undefined || value === null ? '' : value).trim().length > 0;
+            default: return false;
+        }
+    }
+
+    /* 답하지 않아도 넘어갈 수 있는 문항은 다음 버튼을 막지 않는다. */
+    function canAdvanceSurvey(question) {
+        if (!question) return false;
+        if (!question.is_required) return true;
+        return isSurveyAnswered(question);
+    }
+
+    function syncSurveyNext() {
+        if (surveyNextButton) surveyNextButton.disabled = !canAdvanceSurvey(currentSurveyQuestion());
+    }
+
+    function startSurvey() {
+        state.step = 'survey';
+        state.surveyIndex = 0;
+        state.surveyAnswers = {};
+        state.surveyStartedAt = Date.now();
+        render();
+    }
+
+    function surveyHintOf(question) {
+        var hint;
+        if (question.type === 'choice') hint = '하나만 고를 수 있어요';
+        else if (question.type === 'multi') hint = '여러 개를 고를 수 있어요';
+        else if (question.type === 'scale') hint = '마음에 가까운 숫자를 눌러 주세요';
+        else hint = '짧게 적어 주세요 (300자까지)';
+        if (!question.is_required) hint += ' · 답하지 않아도 넘어갈 수 있어요';
+        return hint;
+    }
+
+    function scaleButton(question, number) {
+        var picked = surveyAnswerOf(question) === number;
+        var button = make('button', 'q-scale-item' + (picked ? ' on' : ''), String(number));
+        button.type = 'button';
+        button.setAttribute('aria-pressed', picked ? 'true' : 'false');
+        button.addEventListener('click', function () {
+            setSurveyAnswer(question, number);
+            renderSurvey();
+        });
+        return button;
+    }
+
+    function renderSurveyInput(question) {
+        if (question.type === 'scale') {
+            var scale = question.scale || { min: 1, max: 5, min_label: '', max_label: '' };
+            var wrap = make('div', 'q-scale-wrap');
+            var row = make('div', 'q-scale');
+            for (var number = scale.min; number <= scale.max; number += 1) {
+                row.appendChild(scaleButton(question, number));
+            }
+            wrap.appendChild(row);
+            var labels = make('div', 'q-scale-labels');
+            labels.appendChild(make('span', null, scale.min_label || ''));
+            labels.appendChild(make('span', null, scale.max_label || ''));
+            wrap.appendChild(labels);
+            return wrap;
+        }
+        if (question.type === 'text') {
+            var field = make('div', 'q-text-wrap');
+            var input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'q-input';
+            input.maxLength = 300;
+            input.autocomplete = 'off';
+            input.placeholder = '여기에 적어 주세요';
+            input.value = surveyAnswerOf(question) || '';
+            input.addEventListener('input', function () {
+                setSurveyAnswer(question, input.value);
+                syncSurveyNext();
+            });
+            field.appendChild(input);
+            return field;
+        }
+        var options = make('div', 'q-options');
+        var multiple = question.type === 'multi';
+        (question.options || []).forEach(function (option, index) {
+            var picked = multiple
+                ? (surveyAnswerOf(question) || []).indexOf(index) !== -1
+                : surveyAnswerOf(question) === index;
+            var button = make('button', 'q-option' + (picked ? ' on' : ''));
+            button.type = 'button';
+            button.textContent = option;
+            button.appendChild(make('span', 'mark'));
+            button.addEventListener('click', function () {
+                if (!multiple) {
+                    setSurveyAnswer(question, index);
+                } else {
+                    var pickedList = (surveyAnswerOf(question) || []).slice();
+                    var at = pickedList.indexOf(index);
+                    if (at === -1) pickedList.push(index);
+                    else pickedList.splice(at, 1);
+                    setSurveyAnswer(question, pickedList);
+                }
+                renderSurvey();
+            });
+            options.appendChild(button);
+        });
+        return options;
+    }
+
+    function renderSurvey() {
+        clear();
+        surveyNextButton = null;
+        var survey = state.quiz.survey || {};
+        var list = surveyQuestions();
+        var question = currentSurveyQuestion();
+        if (!question) {
+            beginQuiz();
+            return;
+        }
+        var total = list.length;
+
+        var top = make('div', 'quiz-top');
+        var exit = make('button', 'quiz-exit', '×');
+        exit.type = 'button';
+        exit.setAttribute('aria-label', '그만 하기');
+        exit.addEventListener('click', confirmExit);
+        top.appendChild(exit);
+        var track = make('div', 'quiz-track survey');
+        var fill = make('i');
+        fill.style.width = Math.round(((state.surveyIndex + 1) / total) * 100) + '%';
+        track.appendChild(fill);
+        top.appendChild(track);
+        top.appendChild(make('span', 'quiz-count', '설문 ' + (state.surveyIndex + 1) + '/' + total));
+        root.appendChild(top);
+
+        var main = make('div', 'quiz-main');
+        main.appendChild(make('div', 'quiz-kicker survey',
+            (state.preview ? '테스트 모드 · ' : '') + '풀기 전 설문 · ' + (question.type_label || '')));
+        main.appendChild(make('div', 'quiz-question', question.prompt));
+        main.appendChild(make('p', 'quiz-hint', surveyHintOf(question)));
+        main.appendChild(renderSurveyInput(question));
+        root.appendChild(main);
+
+        var foot = make('div', 'quiz-foot');
+        var prev = make('button', 'quiz-btn prev', '이전');
+        prev.type = 'button';
+        prev.disabled = state.surveyIndex === 0;
+        prev.addEventListener('click', function () {
+            if (state.surveyIndex === 0) return;
+            state.surveyIndex -= 1;
+            renderSurvey();
+        });
+        foot.appendChild(prev);
+
+        var isLast = state.surveyIndex === total - 1;
+        var next = make('button', 'quiz-btn', isLast ? '설문 내고 문제 풀기' : '다음');
+        next.type = 'button';
+        next.disabled = !canAdvanceSurvey(question);
+        next.addEventListener('click', function () {
+            if (!canAdvanceSurvey(question)) return;
+            if (isLast) {
+                submitSurvey();
+                return;
+            }
+            state.surveyIndex += 1;
+            renderSurvey();
+        });
+        foot.appendChild(next);
+        surveyNextButton = next;
+        root.appendChild(foot);
+        scrollTop();
+    }
+
+    /* 설문은 낸 순간 저장한다. 문제를 안 풀고 나가도 설문 답은 남는다. */
+    function submitSurvey() {
+        if (state.surveySaving) return;
+        if (state.preview) {
+            beginQuiz();
+            return;
+        }
+        state.surveySaving = true;
+        var payload = identityPayload();
+        payload.duration_sec = Math.round((Date.now() - (state.surveyStartedAt || Date.now())) / 1000);
+        payload.answers = state.surveyAnswers;
+        fetch('/api/quiz/' + encodeURIComponent(token) + '/survey', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        })
+            .then(function (res) {
+                return res.json().catch(function () { return {}; }).then(function (body) {
+                    // 이미 낸 사람은 그대로 문제로 넘어간다.
+                    if (res.status === 409) return body;
+                    if (!res.ok) throw new Error(body.detail || '설문을 내지 못했습니다.');
+                    return body;
+                });
+            })
+            .then(function () {
+                state.surveySaving = false;
+                beginQuiz();
+            })
+            .catch(function (error) {
+                state.surveySaving = false;
+                dialog('설문을 내지 못했어요', error.message + ' 선생님께 알려 주세요.',
+                    '확인', '닫기', function () {});
+            });
+    }
+
+    /* ------------------------------------------------ 입장 · 시작 */
+
+    function identityPayload() {
         var anonymous = isAnonymousEntry();
-        var payload = {
+        return {
             student_id: anonymous ? null : state.studentId,
             anonymous: anonymous,
             student_name: anonymous ? String(state.studentName || '').trim() : state.studentName,
             exam_date: anonymous ? (state.examDate || '') : ''
         };
+    }
+
+    /* 설문이 있으면 설문을 먼저 하고, 이미 낸 사람은 문제로 바로 간다. */
+    function startQuiz() {
+        if (!canStart()) return;
+        var survey = state.quiz && state.quiz.survey;
+        if (state.preview || !survey || !(survey.questions || []).length) {
+            beginQuiz();
+            return;
+        }
         startButton.disabled = true;
+        fetch('/api/quiz/' + encodeURIComponent(token) + '/enter', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(identityPayload())
+        })
+            .then(function (res) {
+                return res.json().catch(function () { return {}; }).then(function (body) {
+                    if (!res.ok) throw new Error(body.detail || '문제지를 시작하지 못했습니다.');
+                    return body;
+                });
+            })
+            .then(function (body) {
+                if (body.survey_required && !body.survey_answered) {
+                    startSurvey();
+                    return;
+                }
+                beginQuiz();
+            })
+            .catch(function (error) {
+                startButton.disabled = false;
+                dialog('시작하지 못했어요', error.message + ' 선생님께 알려 주세요.',
+                    '확인', '닫기', function () {});
+            });
+    }
+
+    function beginQuiz() {
+        if (!canStart()) return;
+        var payload = identityPayload();
+        if (startButton) startButton.disabled = true;
         fetch('/api/quiz/' + encodeURIComponent(token) + '/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -280,7 +572,7 @@
             })
             .then(function (body) {
                 if (body.expired) {
-                    startButton.disabled = false;
+                    if (startButton) startButton.disabled = false;
                     dialog('풀이 시간이 끝났어요',
                         '이미 풀이 시간이 지나 다시 시작할 수 없어요. 선생님께 알려 주세요.',
                         '확인', '닫기', function () {});
@@ -297,7 +589,7 @@
                 render();
             })
             .catch(function (error) {
-                startButton.disabled = false;
+                if (startButton) startButton.disabled = false;
                 dialog('시작하지 못했어요', error.message + ' 선생님께 알려 주세요.',
                     '확인', '닫기', function () {});
             });
@@ -802,6 +1094,9 @@
         state.step = 'name';
         state.index = 0;
         state.answers = {};
+        state.surveyIndex = 0;
+        state.surveyAnswers = {};
+        state.surveyStartedAt = 0;
         state.studentId = null;
         state.studentName = '';
         state.anonymous = false;
@@ -815,7 +1110,7 @@
     }
 
     window.addEventListener('beforeunload', function (event) {
-        if (state.step === 'question' && !state.submitting) {
+        if ((state.step === 'question' || state.step === 'survey') && !state.submitting) {
             event.preventDefault();
             event.returnValue = '';
         }

@@ -198,6 +198,61 @@ class DraftImportTests(unittest.TestCase):
         self.assertIn('4문항', buffer.getvalue())
         self.assertEqual(self.conn.execute('SELECT COUNT(*) FROM QuizSets').fetchone()[0], 0)
 
+SURVEY_DRAFT = DRAFT + """
+설문: 이 책, 읽기 전에
+설문 안내: 문제를 풀기 전에 몇 가지만 여쭤볼게요.
+
+1. [하나 고르기] 이 책을 읽고 싶은 마음은 어느 쪽인가요?
+- 아주 싫어요
+- 그냥 그래요
+- 아주 좋아요
+
+2. [1~5 단계] 읽는 것을 얼마나 좋아하나요?
+양끝: 전혀 아니다 / 아주 많이
+
+3. [한 줄 쓰기] 이 책에서 궁금한 점이 있나요? (선택)
+"""
+
+
+class DraftSurveyTests(unittest.TestCase):
+    def test_survey_section_is_read(self):
+        parsed = quiz_draft.parse_draft(SURVEY_DRAFT)
+        self.assertEqual(len(parsed['questions']), 4)
+        self.assertEqual(parsed['survey_title'], '이 책, 읽기 전에')
+        self.assertEqual(parsed['survey_intro'], '문제를 풀기 전에 몇 가지만 여쭤볼게요.')
+        types = [item['type'] for item in parsed['survey_questions']]
+        self.assertEqual(types, ['choice', 'scale', 'text'])
+        self.assertEqual(parsed['survey_questions'][0]['options'],
+                         ['아주 싫어요', '그냥 그래요', '아주 좋아요'])
+        self.assertEqual(parsed['survey_questions'][1]['scale_min_label'], '전혀 아니다')
+        self.assertEqual(parsed['survey_questions'][1]['scale_max_label'], '아주 많이')
+        self.assertTrue(parsed['survey_questions'][0]['is_required'])
+        self.assertFalse(parsed['survey_questions'][2]['is_required'])
+
+    def test_draft_without_survey_has_no_survey(self):
+        parsed = quiz_draft.parse_draft(DRAFT)
+        self.assertEqual(parsed['survey_questions'], [])
+        self.assertNotIn('설문', quiz_draft.format_summary(parsed))
+
+    def test_summary_shows_survey(self):
+        summary = quiz_draft.format_summary(quiz_draft.parse_draft(SURVEY_DRAFT))
+        self.assertIn('설문 3문항', summary)
+        self.assertIn('(선택)', summary)
+
+    def test_unknown_survey_type_is_reported(self):
+        with self.assertRaises(quiz_draft.DraftError):
+            quiz_draft.parse_draft("1. [객관식] 문제?\n① 가\n② 나\n정답: ①\n\n설문: 태도\n1. [서술형] 어떤가요?\n")
+
+    def test_json_draft_can_carry_survey(self):
+        parsed = quiz_draft.parse_json(json.dumps({
+            'title': '문제지',
+            'questions': [{'type': '객관식', 'prompt': '문제', 'options': ['가', '나'], 'answer': ['0']}],
+            'survey': {'title': '읽기 전', 'intro': '안내',
+                       'questions': [{'type': '한 줄 쓰기', 'prompt': '궁금한 점', 'is_required': False}]},
+        }, ensure_ascii=False))
+        self.assertEqual(parsed['survey_title'], '읽기 전')
+        self.assertEqual(parsed['survey_questions'][0]['type'], 'text')
+        self.assertFalse(parsed['survey_questions'][0]['is_required'])
 
 if __name__ == '__main__':
     unittest.main()

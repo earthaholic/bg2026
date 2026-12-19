@@ -198,9 +198,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             'level_label': args.level or parsed.get('level_label', ''),
             'replace': args.replace,
         }
+        if parsed.get('survey_questions'):
+            meta['survey'] = {
+                'title': parsed.get('survey_title', ''),
+                'intro': parsed.get('survey_intro', ''),
+                'questions': parsed['survey_questions'],
+            }
         if args.dry_run:
-            print(quiz_draft.format_summary({'questions': [
-                quiz_draft.normalize_question(item) for item in parsed['questions']]}))
+            print(quiz_draft.format_summary({
+                'questions': [quiz_draft.normalize_question(item) for item in parsed['questions']],
+                'survey_title': parsed.get('survey_title', ''),
+                'survey_questions': parsed.get('survey_questions', []),
+            }))
             print('문제지: %s / 도서: %s / 레벨: %s' % (
                 meta['title'] or '(없음)', meta['book_title'] or '(없음)',
                 meta['level_label'] or '(없음)'))
@@ -222,6 +231,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             'imported': saved['imported'],
             'max_score': saved['max_score'],
             'question_count': saved['question_count'],
+            'survey_title': saved.get('survey_title', ''),
+            'survey_question_count': saved.get('survey_question_count', 0),
         }
         if args.publish:
             payload['deployment'] = _publish(conn, saved['id'], args.publish,
@@ -234,6 +245,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         print('문제지 %d번 · %s' % (payload['set_id'], payload['title']))
         print('문항 %d개(이번에 %d개)' % (
             payload['question_count'], payload['imported']))
+        if payload['survey_question_count']:
+            print('설문: %s · %d문항을 만들어 이 문제지에 붙였습니다.' % (
+                payload['survey_title'] or '(이름 없음)', payload['survey_question_count']))
         if 'deployment' in payload:
             deployment = payload['deployment']
             print('배포: %s · %d명 · %s까지' % (deployment['class_name'],

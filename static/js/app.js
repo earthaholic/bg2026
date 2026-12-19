@@ -983,6 +983,8 @@ document.addEventListener('DOMContentLoaded', () => {
             initUtilitiesView();
         } else if (targetView === 'quiz-list' || targetView === 'quiz-editor' || targetView === 'quiz-deploy'
             || targetView === 'quiz-live' || targetView === 'quiz-results'
+            || targetView === 'quiz-survey' || targetView === 'quiz-survey-editor'
+            || targetView === 'quiz-survey-results'
             || targetView === 'quiz-anonymous') {
             globalThis.QuizAdmin?.open(targetView);
         }
@@ -4637,6 +4639,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div id="student-quiz-records-list" class="student-quiz-records"></div>
                         </div>
 
+                        <div class="student-detail-section hidden" id="student-survey-records-section">
+                            <div class="detail-section-title"><i class="fa-solid fa-clipboard-question"></i> 풀기 전 설문 응답</div>
+                            <div id="student-survey-records-list" class="student-quiz-records"></div>
+                        </div>
+
                         <div class="student-detail-section student-studylogs-section">
                             <div class="detail-section-title">
                                 <span><i class="fa-solid fa-book-open-reader"></i> 최근 수업 진행 내역 (StudyLogs: 총 ${totalLogs}건)</span>
@@ -4689,6 +4696,7 @@ document.addEventListener('DOMContentLoaded', () => {
             bindStudentDescriptionEditor(s);
             if (isStaff()) loadStudentClassAssignment(studentId);
             if (isStaff()) loadStudentQuizRecords(studentId);
+            loadStudentSurveyRecords(studentId);
 
             modalStudentDetailBody.querySelectorAll('.student-studylog-item').forEach(item => {
                 item.addEventListener('click', () => {
@@ -4737,6 +4745,35 @@ document.addEventListener('DOMContentLoaded', () => {
             section.classList.remove('hidden');
         } catch (err) {
             // 연결된 기록이 없거나 조회할 수 없으면 영역을 그리지 않는다.
+        }
+    }
+
+    // 학생이 낸 풀기 전 설문 응답. 없으면 영역을 숨긴다.
+    async function loadStudentSurveyRecords(studentRowId) {
+        const section = document.getElementById('student-survey-records-section');
+        const list = document.getElementById('student-survey-records-list');
+        if (!section || !list) return;
+        try {
+            const data = await apiFetch('/api/user/students/' + encodeURIComponent(studentRowId)
+                + '/survey-responses?limit=5');
+            const items = data.items || [];
+            if (!items.length) return;
+            list.innerHTML = items.map(item => `
+                <div class="student-quiz-record">
+                    <div class="student-quiz-record-head">
+                        <strong>${escapeHtml(item.survey_title || '설문')}</strong>
+                        <span>${escapeHtml(String(item.submitted_at || '').slice(0, 10))}</span>
+                    </div>
+                    ${(item.answers || []).map(answer => `
+                        <div class="student-survey-answer">
+                            <span>${escapeHtml(answer.prompt)}</span>
+                            <b>${escapeHtml(answer.text || '응답 없음')}</b>
+                        </div>`).join('')}
+                </div>
+            `).join('');
+            section.classList.remove('hidden');
+        } catch (err) {
+            // 응답이 없거나 볼 수 없으면 영역을 그리지 않는다.
         }
     }
 
@@ -8944,6 +8981,52 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    let monthlySurveyRequestSeq = 0;
+
+    // 선택 학생의 최근 설문 응답을 참고용으로 보여 준다(자동으로 문구에 넣지 않는다).
+    async function loadMonthlyReportSurveySummary() {
+        const panel = document.getElementById('monthly-report-survey-summary');
+        const body = document.getElementById('monthly-report-survey-body');
+        if (!panel || !body) return;
+        const studentSelect = document.getElementById('monthly-report-student-select');
+        const studentId = studentSelect ? studentSelect.value : '';
+        const seq = ++monthlySurveyRequestSeq;
+        if (!studentId) {
+            panel.classList.add('hidden');
+            body.innerHTML = '';
+            return;
+        }
+        panel.classList.remove('hidden');
+        body.innerHTML = '<p class="monthly-tuition-summary-note">설문 응답을 불러오는 중입니다.</p>';
+        try {
+            const data = await apiFetch(`/api/user/students/${encodeURIComponent(studentId)}/survey-responses?limit=3`);
+            if (seq !== monthlySurveyRequestSeq) return;
+            const items = data.items || [];
+            if (!items.length) {
+                panel.classList.add('hidden');
+                body.innerHTML = '';
+                return;
+            }
+            body.innerHTML = items.map(item => `
+                <div class="monthly-survey-item">
+                    <div class="monthly-survey-head">
+                        <b>${escapeHtml(item.survey_title || '설문')}</b>
+                        <span>${escapeHtml(String(item.submitted_at || '').slice(0, 10))}</span>
+                    </div>
+                    ${(item.answers || []).map(answer => `
+                        <div class="monthly-survey-answer">
+                            <span>${escapeHtml(answer.prompt)}</span>
+                            <b>${escapeHtml(answer.text || '응답 없음')}</b>
+                        </div>`).join('')}
+                </div>`).join('')
+                + '<p class="monthly-tuition-summary-note">문자에 쓸 참고용입니다. 문구에 자동으로 들어가지는 않습니다.</p>';
+        } catch (err) {
+            if (seq !== monthlySurveyRequestSeq) return;
+            panel.classList.add('hidden');
+            body.innerHTML = '';
+        }
+    }
+
     async function setMonthlyReportDefaultLogPeriod() {
         const dateFromInput = document.getElementById('monthly-report-log-date-from');
         const dateToInput = document.getElementById('monthly-report-log-date-to');
@@ -9005,6 +9088,7 @@ document.addEventListener('DOMContentLoaded', () => {
             await loadMonthlyReportLogs();
         }
         await loadMonthlyReportTuitionSummary();
+        await loadMonthlyReportSurveySummary();
         await loadSavedMonthlyReports();
     }
 
@@ -9467,6 +9551,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             loadSavedMonthlyReports();
             loadMonthlyReportTuitionSummary();
+            loadMonthlyReportSurveySummary();
         });
     }
 
@@ -9500,6 +9585,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnRefreshMonthlyTuition = document.getElementById('btn-refresh-monthly-tuition');
     if (btnRefreshMonthlyTuition) {
         btnRefreshMonthlyTuition.addEventListener('click', () => loadMonthlyReportTuitionSummary());
+    }
+
+    const btnRefreshMonthlySurvey = document.getElementById('btn-refresh-monthly-survey');
+    if (btnRefreshMonthlySurvey) {
+        btnRefreshMonthlySurvey.addEventListener('click', () => loadMonthlyReportSurveySummary());
     }
 
     const btnCopyMonthlyReport = document.getElementById('btn-copy-monthly-report');

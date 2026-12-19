@@ -157,10 +157,10 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom Modern CSS -->
-    <link rel="stylesheet" href="/static/css/styles.css?v=20261205-quiz-anon">
+    <link rel="stylesheet" href="/static/css/styles.css?v=20261219-quiz-survey4">
     <!-- 모바일 화면 지원 (styles.css 뒤에 로드) -->
     <link rel="stylesheet" href="/static/css/mobile.css?v=20261102-mobile11">
-<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-nolimit2">
+<link rel="stylesheet" href="/static/css/quiz_admin.css?v=20261219-quiz-survey4">
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -248,6 +248,10 @@
                         <div class="menu-nav-item" data-view="quiz-list">
                         <i class="fa-solid fa-list-check nav-icon"></i>
                         <span>문제지</span>
+                    </div>
+                        <div class="menu-nav-item" data-view="quiz-survey">
+                        <i class="fa-solid fa-clipboard-question nav-icon"></i>
+                        <span>풀기 전 설문</span>
                     </div>
                         <div class="menu-nav-item staff-only hidden" data-view="quiz-anonymous">
                         <i class="fa-solid fa-user-secret nav-icon"></i>
@@ -1435,6 +1439,17 @@
                                         <div id="monthly-report-tuition-body" class="monthly-tuition-summary-body"></div>
                                     </div>
 
+                                    <!-- 선택 학생이 낸 풀기 전 설문 응답(문자에 쓸 참고용) -->
+                                    <div id="monthly-report-survey-summary" class="monthly-tuition-summary hidden">
+                                        <div class="monthly-tuition-summary-header">
+                                            <span><i class="fa-solid fa-clipboard-question"></i> 풀기 전 설문 응답</span>
+                                            <button type="button" id="btn-refresh-monthly-survey" class="btn btn-xs btn-outline" title="설문 응답 새로고침">
+                                                <i class="fa-solid fa-rotate"></i><span class="sr-only">새로고침</span>
+                                            </button>
+                                        </div>
+                                        <div id="monthly-report-survey-body" class="monthly-tuition-summary-body"></div>
+                                    </div>
+
                                     <hr class="monthly-report-divider">
 
                                     <h4 class="sub-title monthly-report-section-title">
@@ -2408,6 +2423,146 @@
                     </div>
                 </section>
 
+                <!-- View: 풀기 전 설문 목록 -->
+                <section id="view-quiz-survey" class="workspace-view compact-search-view">
+                    <div class="book-search-layout">
+                        <div class="quiz-page-head">
+                            <div>
+                                <h2>풀기 전 설문</h2>
+                                <p>문제지를 풀기 전에 먼저 받는 설문입니다. 문제지와 따로 만들어 두고, 문제지 편집에서 하나를 붙입니다.</p>
+                            </div>
+                            <div class="quiz-page-head-actions">
+                                <button type="button" id="btn-quiz-survey-new" class="btn btn-primary staff-only hidden">
+                                    <i class="fa-solid fa-plus"></i> 새 설문
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card search-filter-card">
+                            <div class="filter-row">
+                                <div class="search-input-wrapper">
+                                    <i class="fa-solid fa-magnifying-glass filter-icon"></i>
+                                    <input type="text" id="quiz-survey-search-q" class="form-control input-lg" placeholder="설문 이름으로 검색">
+                                    <button type="button" id="btn-quiz-survey-search" class="btn btn-primary btn-lg"><i class="fa-solid fa-magnifying-glass"></i> 검색</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="results-bar">
+                            <span id="quiz-survey-total-count" class="badge badge-info">총 0개</span>
+                            <span class="text-muted">설문 응답은 설문을 낸 순간 저장되어, 문제를 안 풀고 나가도 남습니다.</span>
+                        </div>
+                        <div class="card table-card">
+                            <div class="table-responsive">
+                                <table class="modern-table">
+                                    <thead>
+                                        <tr><th>설문 이름</th><th>문항</th><th>붙은 문제지</th><th>응답</th><th class="quiz-col-action">관리</th></tr>
+                                    </thead>
+                                    <tbody id="quiz-survey-list-body">
+                                        <tr><td colspan="5" class="quiz-empty">설문을 불러오는 중입니다…</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- View: 풀기 전 설문 편집 -->
+                <section id="view-quiz-survey-editor" class="workspace-view quiz-editor-view">
+                    <div class="quiz-editor-head">
+                        <button type="button" id="quiz-survey-back" class="btn btn-sm btn-outline"><i class="fa-solid fa-arrow-left"></i> 목록</button>
+                        <div class="quiz-editor-title">
+                            <input type="text" id="quiz-survey-title" class="form-control" maxlength="200" aria-label="설문 이름">
+                            <input type="text" id="quiz-survey-intro" class="form-control" maxlength="500" placeholder="첫 화면에 보여 줄 안내 (선택)" aria-label="설문 안내">
+                        </div>
+                        <span id="quiz-survey-status" class="quiz-save-status"></span>
+                        <div class="quiz-editor-actions">
+                            <button type="button" id="btn-quiz-survey-delete" class="btn btn-sm quiz-danger">삭제</button>
+                            <button type="button" id="btn-quiz-survey-duplicate" class="btn btn-sm btn-outline">복제</button>
+                            <button type="button" id="btn-quiz-survey-save" class="btn btn-sm"><i class="fa-solid fa-floppy-disk"></i> 저장</button>
+                            <button type="button" id="btn-quiz-survey-question-results" class="btn btn-sm btn-outline"><i class="fa-solid fa-chart-simple"></i> 누적 결과</button>
+                        </div>
+                    </div>
+                    <div class="quiz-editor-body">
+                        <div class="quiz-tree">
+                            <div class="quiz-tree-head"><span id="quiz-survey-tree-count">문항 0개</span></div>
+                            <div id="quiz-survey-tree" class="quiz-tree-list"></div>
+                            <div class="quiz-tree-foot">
+                                <button type="button" id="btn-quiz-survey-add" class="btn btn-sm btn-outline"><i class="fa-solid fa-plus"></i> 문항 추가</button>
+                            </div>
+                        </div>
+                        <div class="quiz-form">
+                            <div id="quiz-survey-form-empty" class="quiz-form-empty">왼쪽에서 문항을 고르거나 <b>문항 추가</b>를 누르세요.</div>
+                            <div id="quiz-survey-form-fields" class="hidden">
+                                <div class="quiz-field-row">
+                                    <label for="quiz-survey-field-type">유형</label>
+                                    <select id="quiz-survey-field-type" class="form-control">
+                                        <option value="choice">하나 고르기</option>
+                                        <option value="multi">여러 개 고르기</option>
+                                        <option value="scale">1~5 단계</option>
+                                        <option value="text">한 줄 쓰기</option>
+                                    </select>
+                                </div>
+                                <label class="quiz-label" for="quiz-survey-field-prompt">질문</label>
+                                <textarea id="quiz-survey-field-prompt" class="form-control" rows="2" maxlength="500"></textarea>
+                                <div id="quiz-survey-type-fields" class="quiz-type-fields"></div>
+                                <label class="quiz-check"><input type="checkbox" id="quiz-survey-field-required" checked> 꼭 답해야 넘어갈 수 있게</label>
+                                <div class="quiz-form-error hidden" id="quiz-survey-form-error" role="alert"></div>
+                                <div class="quiz-form-actions">
+                                    <button type="button" id="btn-quiz-survey-delete-question" class="btn btn-sm quiz-danger">문항 삭제</button>
+                                    <span class="quiz-form-spacer"></span>
+                                    <button type="button" id="btn-quiz-survey-move-up" class="btn btn-sm btn-outline">위로</button>
+                                    <button type="button" id="btn-quiz-survey-move-down" class="btn btn-sm btn-outline">아래로</button>
+                                    <button type="button" id="btn-quiz-survey-save-question" class="btn btn-sm btn-primary">문항 저장</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="quiz-preview">
+                            <div class="quiz-preview-head">학생 화면 미리보기 <span>설문 · 한 문항씩</span></div>
+                            <div class="quiz-phone">
+                                <div class="quiz-phone-top"><span class="quiz-phone-x">×</span><span class="quiz-phone-track"><i id="quiz-survey-preview-progress"></i></span><span id="quiz-survey-preview-count" class="quiz-phone-count">1/1</span></div>
+                                <div class="quiz-phone-body">
+                                    <div id="quiz-survey-preview-kicker" class="quiz-phone-kicker"></div>
+                                    <div id="quiz-survey-preview-prompt" class="quiz-phone-prompt"></div>
+                                    <div id="quiz-survey-preview-options" class="quiz-phone-options"></div>
+                                </div>
+                                <div class="quiz-phone-foot"><span class="quiz-phone-back">이전</span><span class="quiz-phone-next">다음</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- View: 풀기 전 설문 누적 결과 -->
+                <section id="view-quiz-survey-results" class="workspace-view quiz-results-view">
+                    <div class="quiz-editor-head">
+                        <button type="button" id="quiz-survey-results-back" class="btn btn-sm btn-outline"><i class="fa-solid fa-arrow-left"></i> 뒤로</button>
+                        <div class="quiz-deploy-title"><b id="quiz-survey-results-title">설문 결과</b><span id="quiz-survey-results-sub"></span></div>
+                        <span class="quiz-form-spacer"></span>
+                    </div>
+                    <div class="quiz-results-body quiz-results-body-single">
+                        <div class="quiz-results-main">
+                            <div class="quiz-stat-row">
+                                <div class="card quiz-stat"><span>설문 응답</span><b id="quiz-survey-stat-responses">0</b></div>
+                                <div class="card quiz-stat"><span>붙은 문제지</span><b id="quiz-survey-stat-sets">0</b></div>
+                                <div class="card quiz-stat"><span>낸 링크</span><b id="quiz-survey-stat-deployments">0</b></div>
+                                <div class="card quiz-stat"><span>문항</span><b id="quiz-survey-stat-questions">0</b></div>
+                            </div>
+                            <div id="quiz-survey-compare-card" class="card quiz-side-card quiz-survey-compare hidden">
+                                <div class="quiz-label-line quiz-survey-tab-head">
+                                    <span>읽기 전 · 읽기 후 비교 <span id="quiz-survey-compare-note" class="text-muted"></span></span>
+                                    <button type="button" id="btn-quiz-survey-compare" class="btn btn-sm btn-primary">비교하기</button>
+                                </div>
+                                <div class="quiz-survey-compare-pick">
+                                    <label for="quiz-survey-compare-before">읽기 전</label>
+                                    <select id="quiz-survey-compare-before" class="form-control"></select>
+                                    <label for="quiz-survey-compare-after">읽기 후</label>
+                                    <select id="quiz-survey-compare-after" class="form-control"></select>
+                                </div>
+                                <div id="quiz-survey-compare-body" class="quiz-survey-compare-body"></div>
+                            </div>
+                            <div id="quiz-survey-results-body" class="quiz-survey-results-body"></div>
+                        </div>
+                    </div>
+                </section>
+
                 <!-- View: 문제지 편집 -->
                 <section id="view-quiz-editor" class="workspace-view quiz-editor-view">
                     <div class="quiz-editor-head">
@@ -2446,6 +2601,13 @@
                             <button type="button" id="btn-quiz-versions" class="btn btn-sm btn-outline"><i class="fa-solid fa-code-branch"></i> 버전 <span id="quiz-version-badge">0</span></button>
                             <button type="button" id="btn-quiz-deploy" class="btn btn-sm btn-primary"><i class="fa-solid fa-qrcode"></i> 배포</button>
                         </div>
+                    </div>
+                    <div class="quiz-source-bar quiz-survey-bar">
+                        <span class="quiz-source-title"><i class="fa-solid fa-clipboard-question"></i> 풀기 전 설문</span>
+                        <select id="quiz-editor-survey" class="form-control quiz-survey-select staff-only hidden" aria-label="풀기 전 설문"></select>
+                        <span id="quiz-editor-survey-note" class="quiz-source-current">설문 없음</span>
+                        <span class="quiz-form-spacer"></span>
+                        <button type="button" id="btn-quiz-survey-manage" class="btn btn-sm btn-outline"><i class="fa-solid fa-list"></i> 설문 관리</button>
                     </div>
                     <div class="quiz-source-bar">
                         <span class="quiz-source-title"><i class="fa-brands fa-google-drive"></i> 근거 자료</span>
@@ -2616,6 +2778,7 @@
                             <div class="quiz-view-switch" role="tablist" aria-label="결과 보기 방식">
                                 <button type="button" class="quiz-view-btn active" data-quiz-view="students" role="tab" aria-selected="true">학생별</button>
                                 <button type="button" class="quiz-view-btn" data-quiz-view="questions" role="tab" aria-selected="false">문항별 답안표</button>
+                                <button type="button" class="quiz-view-btn" data-quiz-view="survey" role="tab" aria-selected="false">설문</button>
                             </div>
                             <div class="quiz-stat-row">
                                 <div class="card quiz-stat"><span>제출</span><b id="quiz-stat-submitted">0 / 0</b></div>
@@ -2642,6 +2805,15 @@
                                             <tbody id="quiz-matrix-body"></tbody>
                                         </table>
                                     </div>
+                                </div>
+                            </div>
+                            <div id="quiz-results-survey-view" class="quiz-results-table-wrap hidden">
+                                <div class="card quiz-side-card quiz-survey-tab">
+                                    <div class="quiz-label-line quiz-survey-tab-head">
+                                        <span>풀기 전 설문 <span id="quiz-results-survey-meta" class="text-muted"></span></span>
+                                        <button type="button" id="btn-quiz-results-survey-csv" class="btn btn-sm btn-outline">설문 CSV 저장</button>
+                                    </div>
+                                    <div id="quiz-results-survey-body" class="quiz-survey-results-body"></div>
                                 </div>
                             </div>
                         </div>
@@ -3343,6 +3515,7 @@
             <input type="text" id="quiz-ai-class" class="form-control" placeholder="예: 초등 저학년 독서반 A">
             <label class="quiz-label" for="quiz-ai-count">문항 수</label>
             <input type="number" id="quiz-ai-count" class="form-control quiz-points-input" min="4" max="20" value="8">
+            <label class="quiz-check"><input type="checkbox" id="quiz-ai-survey"> 풀기 전 설문도 함께 만들기</label>
             <label class="quiz-label" for="quiz-ai-request">요청 문구</label>
             <textarea id="quiz-ai-request" class="form-control" rows="8" readonly></textarea>
             <p class="quiz-foot-note">규칙 문서: <a href="/quiz-guide" target="_blank" rel="noopener" id="quiz-ai-guide-link">/quiz-guide</a> · 글자만 보기: <a href="/quiz-guide.txt" target="_blank" rel="noopener">/quiz-guide.txt</a></p>
@@ -3405,12 +3578,12 @@
         <dl id="activity-detail-body"></dl>
     </dialog>
     <script src="/static/js/feedback.js?v=20261102-save-feedback"></script>
-    <script src="/static/js/quiz_admin.js?v=20261219-quiz-nolimit2"></script>
+    <script src="/static/js/quiz_admin.js?v=20261219-quiz-survey4"></script>
     <script src="/static/js/qrcode.min.js?v=1.0.0"></script>
     <script src="/static/js/search_requests.js?v=20261026-filter-stability"></script>
     <script src="/static/js/tuition_collection.js?v=20261124-cycle-start"></script>
     <script src="/static/js/mcp_connection.js?v=20261026-mcp-dedicated-token"></script>
-    <script src="/static/js/app.js?v=20261205-quiz-anon"></script>
+    <script src="/static/js/app.js?v=20261219-quiz-survey4"></script>
     <script src="/static/js/dialog_escape.js?v=20261018-escape-close"></script>
     <script src="/static/js/mobile.js?v=20261102-mobile11"></script>
 </body>

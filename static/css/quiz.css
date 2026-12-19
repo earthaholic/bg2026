@@ -209,3 +209,24 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .quiz-timer { font-size: 12px; font-weight: 800; color: var(--q-blue); padding: 2px 8px; border-radius: 999px;
     background: var(--q-blue-soft); font-variant-numeric: tabular-nums; flex: none; }
 .quiz-timer.low { color: #b91c1c; background: #fee2e2; }
+
+/* ------------------------------------------------ 풀기 전 설문 */
+/* 설문은 문제 풀이와 다른 단계라 진행 막대와 이름표를 주황색으로 구분한다. */
+.quiz-kicker.survey { color: #b45309; }
+.quiz-track.survey i { background: var(--q-amber); }
+.q-scale-wrap { margin-top: 4px; }
+.q-scale { display: flex; gap: 8px; }
+.q-scale-item { flex: 1; height: 62px; border-radius: 13px; background: #fff; border: 1.5px solid var(--q-line);
+    font-size: 19px; font-weight: 800; color: #334155; font-variant-numeric: tabular-nums; }
+.q-scale-item.on { border-color: var(--q-amber); background: #fff8ec; color: #b45309;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, .16); }
+.q-scale-labels { display: flex; justify-content: space-between; margin-top: 10px; font-size: 11.5px;
+    color: var(--q-dim); line-height: 1.4; }
+.q-scale-labels span { max-width: 46%; }
+.q-scale-labels span:last-child { text-align: right; }
+.q-text-wrap { margin-top: 4px; }
+.q-text-wrap .q-input { border-color: var(--q-amber); }
+
+/* 시작 전에 설문이 있다는 걸 알려 주는 줄 */
+.q-survey-notice { margin: -6px 0 16px; padding: 9px 12px; border-radius: 11px; background: #fff8ec;
+    border: 1px solid #f7d9a5; font-size: 12px; line-height: 1.5; color: #92610f; }

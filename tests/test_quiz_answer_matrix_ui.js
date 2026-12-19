@@ -23,9 +23,9 @@ test('결과 화면에 학생별·문항별 보기 전환이 있다', () => {
 
 test('보기 전환은 화면을 숨기고 버튼 상태를 맞춘다', () => {
     assert.match(admin, /function setResultsView\(view\)/);
-    assert.match(admin, /state\.resultsView = view === 'questions' \? 'questions' : 'students';/);
-    assert.match(admin, /studentsView\.classList\.toggle\('hidden', questions\)/);
-    assert.match(admin, /matrixView\.classList\.toggle\('hidden', !questions\)/);
+    assert.match(admin, /if \(view === 'questions' \|\| view === 'survey'\) state\.resultsView = view;/);
+    assert.match(admin, /studentsView\.classList\.toggle\('hidden', view !== 'students'\)/);
+    assert.match(admin, /matrixView\.classList\.toggle\('hidden', view !== 'questions'\)/);
     assert.match(admin, /button\.setAttribute\('aria-selected', active \? 'true' : 'false'\)/);
     assert.match(admin, /setResultsView\(button\.getAttribute\('data-quiz-view'\)\)/);
 });

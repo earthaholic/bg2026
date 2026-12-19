@@ -22,7 +22,7 @@ function rule(selector) {
 
 const compactViews = ['book-search', 'student-search', 'studylog-search', 'class-list',
     'activity-log', 'audit-log', 'tuition-payment-search', 'teacher-payroll', 'tuition-collection',
-    'payroll-summary', 'quiz-list', 'quiz-anonymous'];
+    'payroll-summary', 'quiz-list', 'quiz-anonymous', 'quiz-survey'];
 
 
 test('압축 스타일은 지정된 조회 화면 12곳에만 적용하고 등록·설정 폼은 제외한다', () => {

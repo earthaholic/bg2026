@@ -25,6 +25,12 @@
         source: [],
         books: [],
         versions: [],
+        surveys: [],
+        surveyId: null,
+        survey: null,
+        surveyQuestionId: null,
+        surveyDraft: null,
+        surveyResults: null,
         anonymous: { items: [], total: 0, page: 1, limit: 30, selected: [] }
     };
 
@@ -212,6 +218,7 @@
             }
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
             renderVersionBadge(data);
+            renderSurveyPicker(data);
             renderTree();
             renderSource();
             if (state.questionId) {
@@ -409,7 +416,9 @@
             var dialog = el('quiz-import-dialog');
             if (dialog && dialog.close) dialog.close();
             el('quiz-import-json').value = '';
-            notify(saved.imported + '개 문항을 가져왔습니다.');
+            notify(saved.imported + '개 문항을 가져왔습니다.'
+                + (saved.survey_question_count
+                    ? ' 설문 ' + saved.survey_question_count + '문항도 이 문제지에 붙였습니다.' : ''));
             return reloadSet();
         }).then(function (data) {
             var questions = (data && data.questions) || [];
@@ -560,6 +569,7 @@
         } else if (type === 'order') {
             payload.options = splitLines('quiz-order-items');
         }
+        return payload;
     }
 
     function splitLines(id) {
@@ -599,6 +609,7 @@
             state.set = data;
             el('quiz-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
             renderVersionBadge(data);
+            renderSurveyPicker(data);
             renderTree();
             renderSource();
             renderBookBadge(data);
@@ -661,7 +672,9 @@
             var message = '이 문제지를 삭제할까요?';
             if (usages.length) {
                 message = '이 문제지는 수업에 ' + usages.length + '번 냈고, 학생 응답이 ' + attempts + '건 있습니다.\n\n'
-                    + '문제지를 지우면 그 응답과 결과도 함께 사라집니다. 결과를 남기려면 취소를 눌러 주세요.';
+                    + '문제지를 지우면 그 응답과 결과'
+                    + (state.set && state.set.survey ? ', 이 문제지로 받은 설문 응답' : '')
+                    + '도 함께 사라집니다. 결과를 남기려면 취소를 눌러 주세요.';
             }
             if (!window.confirm(message)) return;
             return api('/api/user/quizzes/' + state.setId + (usages.length ? '?force=true' : ''),
@@ -735,7 +748,8 @@
             var summary = el('quiz-deploy-summary');
             summary.textContent = (state.set.level_label ? state.set.level_label + ' · ' : '')
                 + '문항 ' + (state.set.questions || []).length + '개'
-                + ' · 풀이 ' + timeLimitLabel(state.set.time_limit_minutes);
+                + ' · 풀이 ' + timeLimitLabel(state.set.time_limit_minutes)
+                + (state.set.survey ? ' · 설문 ' + state.set.survey.question_count + '문항 먼저' : '');
             renderDeployCloseHint();
             // 수업 상세에서 들어오면 그 반 학생을 미리 담아 둔다.
             var preset = state.classId;
@@ -1024,6 +1038,12 @@
             });
             state.deployment.remaining = data.remaining_sec;
             state.deployment.syncedAt = Date.now();
+            // 설문을 낸 사람이 몇 명인지도 함께 보여 준다.
+            if (data.survey) {
+                el('quiz-live-sub').textContent = (state.set ? state.set.title : '')
+                    + ' · 설문 ' + data.survey.question_count + '문항 · 설문 낸 사람 '
+                    + data.survey.response_count + '명';
+            }
             if (data.status !== 'active') {
                 el('quiz-live-timer').textContent = data.status === 'closed' ? '닫힘' : '시간 종료';
                 stopTimers();
@@ -1164,6 +1184,7 @@
                 + (data.version_no ? ' · ' + data.version_no + '차 버전 ' + data.question_count + '문항' : '');
             renderResultsVersionNote(data);
             renderResultsMatrix(data);
+            renderResultsSurvey(data);
             applyResultsView();
             var total = (data.student_count || 0) + (data.anonymous_count || 0);
             el('quiz-stat-submitted').textContent = data.submitted + ' / ' + total;
@@ -1231,20 +1252,23 @@
     }
 
     /* 결과를 남긴 뒤에 문제를 늘리거나 줄였으면, 이 링크가 그때 문항 기준임을 분명히 알린다. */
-    /* 결과 보기 방식: 학생 한 명씩(기본) 또는 문항 하나에 여러 학생 답을 나란히. */
+    /* 결과 보기 방식: 학생 한 명씩(기본), 문항별 답안표, 풀기 전 설문. */
     function setResultsView(view) {
-        state.resultsView = view === 'questions' ? 'questions' : 'students';
+        if (view === 'questions' || view === 'survey') state.resultsView = view;
+        else state.resultsView = 'students';
         applyResultsView();
     }
 
     function applyResultsView() {
-        var questions = state.resultsView === 'questions';
+        var view = state.resultsView;
         var studentsView = el('quiz-results-students-view');
         var matrixView = el('quiz-results-matrix-view');
-        if (studentsView) studentsView.classList.toggle('hidden', questions);
-        if (matrixView) matrixView.classList.toggle('hidden', !questions);
+        var surveyView = el('quiz-results-survey-view');
+        if (studentsView) studentsView.classList.toggle('hidden', view !== 'students');
+        if (matrixView) matrixView.classList.toggle('hidden', view !== 'questions');
+        if (surveyView) surveyView.classList.toggle('hidden', view !== 'survey');
         document.querySelectorAll('#view-quiz-results .quiz-view-btn').forEach(function (button) {
-            var active = button.getAttribute('data-quiz-view') === state.resultsView;
+            var active = button.getAttribute('data-quiz-view') === view;
             button.classList.toggle('active', active);
             button.setAttribute('aria-selected', active ? 'true' : 'false');
         });
@@ -1480,6 +1504,10 @@
         if (className) lines.push('수업: ' + className);
         lines.push('문항: ' + count + '개 (객관식·짝 연결·빈칸 채우기·순서 배열)');
         lines.push('짧은 답·서술형은 쓰지 말아 주세요.');
+        if (el('quiz-ai-survey') && el('quiz-ai-survey').checked) {
+            lines.push('설문: 문제를 풀기 전에 낼 설문 3문항을 초안 맨 끝에 붙여 주세요.');
+            lines.push('설문 문항은 하나 고르기·여러 개 고르기·1~5 단계·한 줄 쓰기 네 가지로 쓰고, 정답은 쓰지 마세요.');
+        }
         lines.push('초안 규칙: ' + window.location.origin + '/quiz-guide');
         if (className) lines.push('만든 뒤에 그 수업에 배포해서 학생 링크까지 주세요.');
         return lines.join('\n');
@@ -1973,6 +2001,8 @@
             var node = el(id);
             if (node) node.addEventListener('input', refreshAiRequest);
         });
+        var aiSurvey = el('quiz-ai-survey');
+        if (aiSurvey) aiSurvey.addEventListener('change', refreshAiRequest);
         var aiCopy = el('btn-quiz-ai-copy');
         if (aiCopy) aiCopy.addEventListener('click', copyAiRequest);
         var aiClose = el('quiz-ai-close');
@@ -2054,6 +2084,76 @@
             var dialog = el('quiz-attempt-dialog');
             if (dialog) dialog.close();
         });
+        var surveyCsv = el('btn-quiz-results-survey-csv');
+        if (surveyCsv) surveyCsv.addEventListener('click', saveSurveyCsv);
+
+        /* 풀기 전 설문 */
+        var editorSurvey = el('quiz-editor-survey');
+        if (editorSurvey) editorSurvey.addEventListener('change', changeEditorSurvey);
+        var surveyManage = el('btn-quiz-survey-manage');
+        if (surveyManage) surveyManage.addEventListener('click', function () { go('quiz-survey'); });
+        var surveyNew = el('btn-quiz-survey-new');
+        if (surveyNew) surveyNew.addEventListener('click', createSurvey);
+        var surveySearch = el('btn-quiz-survey-search');
+        if (surveySearch) surveySearch.addEventListener('click', loadSurveys);
+        var surveyQuery = el('quiz-survey-search-q');
+        if (surveyQuery) surveyQuery.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') { event.preventDefault(); loadSurveys(); }
+        });
+        var surveyBack = el('quiz-survey-back');
+        if (surveyBack) surveyBack.addEventListener('click', function () { go('quiz-survey'); });
+        var surveySave = el('btn-quiz-survey-save');
+        if (surveySave) surveySave.addEventListener('click', saveSurveyMeta);
+        var surveyDuplicate = el('btn-quiz-survey-duplicate');
+        if (surveyDuplicate) surveyDuplicate.addEventListener('click', duplicateSurvey);
+        var surveyDelete = el('btn-quiz-survey-delete');
+        if (surveyDelete) surveyDelete.addEventListener('click', deleteSurvey);
+        var surveyQuestionResults = el('btn-quiz-survey-question-results');
+        if (surveyQuestionResults) surveyQuestionResults.addEventListener('click', function () {
+            go('quiz-survey-results', { surveyResults: null });
+        });
+        var surveyAdd = el('btn-quiz-survey-add');
+        if (surveyAdd) surveyAdd.addEventListener('click', startNewSurveyQuestion);
+        var surveyType = el('quiz-survey-field-type');
+        if (surveyType) surveyType.addEventListener('change', function () {
+            renderSurveyTypeFields({ type: surveyType.value, options: [] });
+            renderSurveyPreview({
+                type: surveyType.value,
+                type_label: surveyType.selectedOptions[0].textContent,
+                prompt: el('quiz-survey-field-prompt').value,
+                options: splitLines('quiz-survey-choice-options'),
+                scale_min_label: (el('quiz-survey-scale-min') || {}).value,
+                scale_max_label: (el('quiz-survey-scale-max') || {}).value
+            });
+        });
+        var surveyPrompt = el('quiz-survey-field-prompt');
+        if (surveyPrompt) surveyPrompt.addEventListener('input', function () {
+            renderSurveyPreview({
+                type: el('quiz-survey-field-type').value,
+                type_label: el('quiz-survey-field-type').selectedOptions[0].textContent,
+                prompt: surveyPrompt.value,
+                options: splitLines('quiz-survey-choice-options'),
+                scale_min_label: (el('quiz-survey-scale-min') || {}).value,
+                scale_max_label: (el('quiz-survey-scale-max') || {}).value
+            });
+        });
+        var surveySaveQuestion = el('btn-quiz-survey-save-question');
+        if (surveySaveQuestion) surveySaveQuestion.addEventListener('click', saveSurveyQuestion);
+        var surveyDeleteQuestion = el('btn-quiz-survey-delete-question');
+        if (surveyDeleteQuestion) surveyDeleteQuestion.addEventListener('click', deleteSurveyQuestion);
+        var surveyUp = el('btn-quiz-survey-move-up');
+        if (surveyUp) surveyUp.addEventListener('click', function () { moveSurveyQuestion('up'); });
+        var surveyDown = el('btn-quiz-survey-move-down');
+        if (surveyDown) surveyDown.addEventListener('click', function () { moveSurveyQuestion('down'); });
+        var surveyResultsBack = el('quiz-survey-results-back');
+        if (surveyResultsBack) surveyResultsBack.addEventListener('click', function () {
+            go('quiz-survey-editor', { surveyQuestionId: null });
+        });
+        var surveyCompare = el('btn-quiz-survey-compare');
+        if (surveyCompare) surveyCompare.addEventListener('click', function () {
+            loadSurveyComparison(Number((el('quiz-survey-compare-before') || {}).value) || 0,
+                Number((el('quiz-survey-compare-after') || {}).value) || 0);
+        });
 
         var versionButton = el('btn-quiz-versions');
         if (versionButton) versionButton.addEventListener('click', openVersions);
@@ -2095,13 +2195,761 @@
         });
     }
 
+    /* ------------------------------------------------------------ 풀기 전 설문 */
+
+    /* 문제지 편집기의 설문 줄: 없음 / 만든 설문 중 하나. */
+    function renderSurveyPicker(data) {
+        var select = el('quiz-editor-survey');
+        var note = el('quiz-editor-survey-note');
+        if (!select || !note) return;
+        select.innerHTML = '';
+        var none = make('option', null, '설문 없음');
+        none.value = '0';
+        select.appendChild(none);
+        ((data && data.survey_options) || []).forEach(function (item) {
+            var option = make('option', null, item.title + ' (' + item.question_count + '문항)');
+            option.value = String(item.id);
+            select.appendChild(option);
+        });
+        var current = (data && data.survey) || null;
+        if (!current) {
+            select.value = '0';
+            note.textContent = '설문 없음 · 문제부터 풉니다';
+            return;
+        }
+        var exists = Array.prototype.some.call(select.options, function (option) {
+            return Number(option.value) === current.id;
+        });
+        if (!exists) {
+            var extra = make('option', null, current.title + ' (' + current.question_count + '문항)');
+            extra.value = String(current.id);
+            select.appendChild(extra);
+        }
+        select.value = String(current.id);
+        note.textContent = current.title + ' · ' + current.question_count + '문항을 먼저 받습니다';
+    }
+
+    function changeEditorSurvey() {
+        var select = el('quiz-editor-survey');
+        if (!select || !state.setId) return;
+        var value = Number(select.value) || 0;
+        var body = value ? { survey_id: value } : { clear_survey: true };
+        api('/api/user/quizzes/' + state.setId, {
+            method: 'PUT',
+            body: JSON.stringify(body)
+        }).then(function () {
+            notify(value ? '문제지에 설문을 붙였습니다.' : '설문을 떼었습니다.');
+            return api('/api/user/quizzes/' + state.setId);
+        }).then(function (data) {
+            state.set = data;
+            renderSurveyPicker(data);
+        }).catch(function (error) {
+            notify(error.message);
+            renderSurveyPicker(state.set);
+        });
+    }
+
+    function loadSurveys() {
+        var body = el('quiz-survey-list-body');
+        if (!body) return;
+        var query = (el('quiz-survey-search-q') || {}).value || '';
+        body.innerHTML = '<tr><td colspan="5" class="quiz-empty">설문을 불러오는 중입니다…</td></tr>';
+        api('/api/user/surveys?q=' + encodeURIComponent(query.trim())).then(function (data) {
+            state.surveys = data.items || [];
+            if (!state.surveys.length) {
+                body.innerHTML = '<tr><td colspan="5" class="quiz-empty">아직 설문이 없습니다.'
+                    + (isStaff() ? ' <b>새 설문</b>으로 만들어 주세요.' : '') + '</td></tr>';
+            } else {
+                body.innerHTML = '';
+                state.surveys.forEach(function (item) { body.appendChild(surveyRow(item)); });
+            }
+            var count = el('quiz-survey-total-count');
+            if (count) count.textContent = '총 ' + state.surveys.length + '개';
+        }).catch(function (error) {
+            body.innerHTML = '<tr><td colspan="5" class="quiz-empty">' + error.message + '</td></tr>';
+        });
+    }
+
+    function surveyRow(item) {
+        var tr = make('tr');
+        tr.appendChild(make('td', 'quiz-name-cell', item.title));
+        tr.appendChild(make('td', null, String(item.question_count || 0)));
+        tr.appendChild(make('td', null, (item.set_count || 0) + '개'));
+        tr.appendChild(make('td', null, (item.response_count || 0) + '건'));
+        var actions = make('td', 'quiz-row-actions');
+        if (item.response_count) {
+            var result = make('button', 'btn btn-sm btn-outline', '결과');
+            result.type = 'button';
+            result.addEventListener('click', function () {
+                go('quiz-survey-results', { surveyId: item.id, survey: null, surveyResults: null });
+            });
+            actions.appendChild(result);
+        }
+        if (isStaff()) {
+            var edit = make('button', 'btn btn-sm btn-outline', '편집');
+            edit.type = 'button';
+            edit.addEventListener('click', function () {
+                go('quiz-survey-editor', { surveyId: item.id, surveyQuestionId: null });
+            });
+            actions.appendChild(edit);
+        }
+        tr.appendChild(actions);
+        return tr;
+    }
+
+    function createSurvey() {
+        api('/api/user/surveys', {
+            method: 'POST',
+            body: JSON.stringify({ title: '새 설문', intro: '' })
+        }).then(function (created) {
+            notify('설문을 만들었습니다. 이름을 고쳐 주세요.');
+            go('quiz-survey-editor', { surveyId: created.id, surveyQuestionId: null });
+        }).catch(function (error) { notify(error.message); });
+    }
+
+    function loadSurveyEditor() {
+        if (!state.surveyId) { go('quiz-survey'); return; }
+        api('/api/user/surveys/' + state.surveyId).then(function (data) {
+            state.survey = data;
+            el('quiz-survey-title').value = data.title || '';
+            el('quiz-survey-intro').value = data.intro || '';
+            el('quiz-survey-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
+            renderSurveyTree();
+            if (state.surveyQuestionId) {
+                selectSurveyQuestion(state.surveyQuestionId);
+            } else if ((data.questions || []).length) {
+                selectSurveyQuestion(data.questions[0].id);
+            } else {
+                showSurveyEmptyForm();
+            }
+        }).catch(function (error) {
+            notify(error.message);
+            go('quiz-survey');
+        });
+    }
+
+    function reloadSurvey() {
+        return api('/api/user/surveys/' + state.surveyId).then(function (data) {
+            state.survey = data;
+            el('quiz-survey-tree-count').textContent = '문항 ' + (data.questions || []).length + '개';
+            renderSurveyTree();
+            return data;
+        });
+    }
+
+    function renderSurveyTree() {
+        var tree = el('quiz-survey-tree');
+        if (!tree) return;
+        tree.innerHTML = '';
+        var questions = (state.survey && state.survey.questions) || [];
+        if (!questions.length) {
+            tree.appendChild(make('div', 'quiz-empty', '아직 설문 문항이 없습니다.'));
+            return;
+        }
+        questions.forEach(function (question) { tree.appendChild(surveyTreeItem(question)); });
+    }
+
+    function surveyTreeItem(question) {
+        var button = make('button', 'quiz-tree-item' + (question.id === state.surveyQuestionId ? ' active' : ''));
+        button.type = 'button';
+        button.dataset.qid = String(question.id);
+        button.appendChild(make('span', 'quiz-tree-no', String(question.order_no)));
+        var text = make('span', 'quiz-tree-text');
+        text.appendChild(make('b', null, question.prompt || '(질문 없음)'));
+        text.appendChild(make('i', null, question.type_label + (question.is_required ? ' · 필수' : '')));
+        button.appendChild(text);
+        button.addEventListener('click', function () { selectSurveyQuestion(question.id); });
+        return button;
+    }
+
+    function showSurveyEmptyForm() {
+        state.surveyQuestionId = null;
+        el('quiz-survey-form-empty').classList.remove('hidden');
+        el('quiz-survey-form-fields').classList.add('hidden');
+        el('quiz-survey-preview-kicker').textContent = '';
+        el('quiz-survey-preview-prompt').textContent = '질문을 입력하면 여기에 보입니다.';
+        el('quiz-survey-preview-options').innerHTML = '';
+    }
+
+    function startNewSurveyQuestion() {
+        state.surveyQuestionId = null;
+        el('quiz-survey-form-empty').classList.add('hidden');
+        el('quiz-survey-form-fields').classList.remove('hidden');
+        el('quiz-survey-field-type').value = 'choice';
+        el('quiz-survey-field-prompt').value = '';
+        el('quiz-survey-field-required').checked = true;
+        el('quiz-survey-form-error').classList.add('hidden');
+        renderSurveyTypeFields({ type: 'choice', options: [] });
+        renderSurveyPreview({ type: 'choice', type_label: '하나 고르기', prompt: '', options: [] });
+        el('quiz-survey-field-prompt').focus();
+    }
+
+    function selectSurveyQuestion(id) {
+        var questions = (state.survey && state.survey.questions) || [];
+        var question = null;
+        questions.forEach(function (item) { if (item.id === id) question = item; });
+        if (!question) return;
+        state.surveyQuestionId = id;
+        var tree = el('quiz-survey-tree');
+        if (tree) {
+            Array.prototype.forEach.call(tree.children, function (node) {
+                node.classList.toggle('active', Number(node.dataset.qid) === id);
+            });
+        }
+        el('quiz-survey-form-empty').classList.add('hidden');
+        el('quiz-survey-form-fields').classList.remove('hidden');
+        el('quiz-survey-field-type').value = question.type;
+        el('quiz-survey-field-prompt').value = question.prompt || '';
+        el('quiz-survey-field-required').checked = !!question.is_required;
+        el('quiz-survey-form-error').classList.add('hidden');
+        renderSurveyTypeFields(question);
+        renderSurveyPreview(question);
+    }
+
+    function renderSurveyTypeFields(question) {
+        var box = el('quiz-survey-type-fields');
+        if (!box) return;
+        box.innerHTML = '';
+        var type = el('quiz-survey-field-type').value;
+
+        function addField(label, node, hint) {
+            var wrap = make('div', 'quiz-type-field');
+            wrap.appendChild(make('label', 'quiz-label', label));
+            wrap.appendChild(node);
+            if (hint) wrap.appendChild(make('p', 'quiz-foot-note', hint));
+            box.appendChild(wrap);
+            return node;
+        }
+
+        if (type === 'choice' || type === 'multi') {
+            var options = addField('보기 (한 줄에 하나)', make('textarea', 'form-control'));
+            options.rows = 4;
+            options.id = 'quiz-survey-choice-options';
+            options.value = ((question && question.options) || []).join('\n');
+        } else if (type === 'scale') {
+            var minLabel = addField('1 옆에 쓸 말', make('input', 'form-control'));
+            minLabel.id = 'quiz-survey-scale-min';
+            minLabel.maxLength = 40;
+            minLabel.placeholder = '전혀 아니다';
+            minLabel.value = (question && question.scale_min_label) || '';
+            var maxLabel = addField('5 옆에 쓸 말', make('input', 'form-control'));
+            maxLabel.id = 'quiz-survey-scale-max';
+            maxLabel.maxLength = 40;
+            maxLabel.placeholder = '매우 그렇다';
+            maxLabel.value = (question && question.scale_max_label) || '';
+        } else {
+            box.appendChild(make('p', 'quiz-foot-note', '학생이 한 줄로 적습니다. 정답이나 점수는 두지 않습니다.'));
+        }
+    }
+
+    function collectSurveyQuestion() {
+        var type = el('quiz-survey-field-type').value;
+        var payload = {
+            type: type,
+            prompt: el('quiz-survey-field-prompt').value.trim(),
+            options: [],
+            scale_min_label: '',
+            scale_max_label: '',
+            is_required: !!el('quiz-survey-field-required').checked
+        };
+        if (type === 'choice' || type === 'multi') {
+            payload.options = splitLines('quiz-survey-choice-options');
+        } else if (type === 'scale') {
+            payload.scale_min_label = (el('quiz-survey-scale-min') || {}).value || '';
+            payload.scale_max_label = (el('quiz-survey-scale-max') || {}).value || '';
+        }
+        return payload;
+    }
+
+    function saveSurveyQuestion() {
+        var error = el('quiz-survey-form-error');
+        error.classList.add('hidden');
+        var payload;
+        try {
+            payload = collectSurveyQuestion();
+            if (!payload.prompt) throw new Error('질문을 적어 주세요.');
+            if ((payload.type === 'choice' || payload.type === 'multi') && payload.options.length < 2) {
+                throw new Error('보기를 두 개 이상 적어 주세요.');
+            }
+        } catch (problem) {
+            error.textContent = problem.message;
+            error.classList.remove('hidden');
+            return;
+        }
+        var creating = !state.surveyQuestionId;
+        var url = '/api/user/surveys/' + state.surveyId + '/questions'
+            + (creating ? '' : '/' + state.surveyQuestionId);
+        api(url, {
+            method: creating ? 'POST' : 'PUT',
+            body: JSON.stringify(payload)
+        }).then(function (saved) {
+            state.surveyQuestionId = saved.id;
+            notify('설문 문항을 저장했습니다.');
+            el('quiz-survey-status').textContent = '저장됨';
+            return reloadSurvey();
+        }).then(function () {
+            if (state.surveyQuestionId) selectSurveyQuestion(state.surveyQuestionId);
+        }).catch(function (problem) {
+            error.textContent = problem.message;
+            error.classList.remove('hidden');
+        });
+    }
+
+    function deleteSurveyQuestion() {
+        if (!state.surveyQuestionId) { showSurveyEmptyForm(); return; }
+        if (!window.confirm('이 설문 문항을 지울까요? 이미 낸 응답의 분포는 남습니다.')) return;
+        api('/api/user/surveys/' + state.surveyId + '/questions/' + state.surveyQuestionId,
+            { method: 'DELETE' })
+            .then(function () {
+                state.surveyQuestionId = null;
+                notify('설문 문항을 지웠습니다.');
+                return reloadSurvey();
+            }).then(function (data) {
+                if ((data.questions || []).length) selectSurveyQuestion(data.questions[0].id);
+                else showSurveyEmptyForm();
+            }).catch(function (error) { notify(error.message); });
+    }
+
+    function moveSurveyQuestion(direction) {
+        if (!state.surveyQuestionId) return;
+        api('/api/user/surveys/' + state.surveyId + '/questions/' + state.surveyQuestionId + '/move', {
+            method: 'POST',
+            body: JSON.stringify({ direction: direction })
+        }).then(function () { return reloadSurvey(); })
+            .then(function () {
+                if (state.surveyQuestionId) selectSurveyQuestion(state.surveyQuestionId);
+            })
+            .catch(function (problem) { notify(problem.message); });
+    }
+
+    function saveSurveyMeta() {
+        var body = {
+            title: el('quiz-survey-title').value.trim() || '새 설문',
+            intro: el('quiz-survey-intro').value.trim()
+        };
+        return api('/api/user/surveys/' + state.surveyId, {
+            method: 'PUT',
+            body: JSON.stringify(body)
+        }).then(function (saved) {
+            state.survey = Object.assign({}, state.survey, saved);
+            notify('저장했습니다.');
+            el('quiz-survey-status').textContent = '저장됨';
+        }).catch(function (problem) { notify(problem.message); });
+    }
+
+    function deleteSurvey() {
+        api('/api/user/surveys/' + state.surveyId).then(function (data) {
+            var message = '이 설문을 삭제할까요?';
+            if (data.set_count || data.response_count) {
+                message = '이 설문은 문제지 ' + data.set_count + '개에 붙어 있고 응답이 '
+                    + data.response_count + '건 있습니다.\n\n삭제하면 응답도 함께 사라지고, '
+                    + '붙어 있던 문제지에서는 설문이 떨어집니다.';
+            }
+            if (!window.confirm(message)) return;
+            var force = (data.set_count || data.response_count) ? '?force=true' : '';
+            return api('/api/user/surveys/' + state.surveyId + force, { method: 'DELETE' })
+                .then(function () {
+                    notify('설문을 삭제했습니다.');
+                    go('quiz-survey');
+                });
+        }).catch(function (problem) { notify(problem.message); });
+    }
+
+    function duplicateSurvey() {
+        api('/api/user/surveys/' + state.surveyId + '/duplicate', { method: 'POST' })
+            .then(function (created) {
+                notify('복제했습니다. 새 설문을 엽니다.');
+                go('quiz-survey-editor', { surveyId: created.id, surveyQuestionId: null });
+            }).catch(function (problem) { notify(problem.message); });
+    }
+
+    function renderSurveyPreview(question) {
+        if (!question) return;
+        el('quiz-survey-preview-kicker').textContent = (question.type_label || '') + ' · 설문';
+        el('quiz-survey-preview-prompt').textContent = question.prompt || '질문을 입력하면 여기에 보입니다.';
+        var box = el('quiz-survey-preview-options');
+        box.innerHTML = '';
+        if (question.type === 'scale') {
+            var row = make('div', 'quiz-phone-scale');
+            for (var number = 1; number <= 5; number += 1) row.appendChild(make('span', null, String(number)));
+            box.appendChild(row);
+            box.appendChild(make('p', 'quiz-survey-scale-note',
+                (question.scale_min_label || '전혀 아니다') + ' ↔ '
+                + (question.scale_max_label || '매우 그렇다')));
+        } else if (question.type === 'text') {
+            box.appendChild(make('div', 'quiz-phone-textarea', '여기에 적어 주세요'));
+        } else {
+            (question.options || []).forEach(function (option) {
+                box.appendChild(make('div', 'quiz-phone-option', option));
+            });
+        }
+        var list = (state.survey && state.survey.questions) || [];
+        var total = list.length || 1;
+        var position = 1;
+        list.forEach(function (item, index) {
+            if (item.id === question.id) position = index + 1;
+        });
+        el('quiz-survey-preview-count').textContent = position + '/' + total;
+        el('quiz-survey-preview-progress').style.width = Math.round((position / total) * 100) + '%';
+    }
+
+    /* 문항별 응답 분포. 선택형은 보기별 막대, 한 줄 쓰기는 적은 답 목록. */
+    function surveyDistributionNode(questions, responseCount) {
+        var wrap = make('div', 'quiz-survey-dist-list');
+        if (!(questions || []).length) {
+            wrap.appendChild(make('div', 'quiz-empty', '문항 정보가 없습니다.'));
+            return wrap;
+        }
+        questions.forEach(function (question, index) {
+            var item = make('div', 'quiz-survey-dist');
+            var head = make('div', 'quiz-survey-dist-head');
+            head.appendChild(make('b', null, (index + 1) + '. ' + question.prompt));
+            head.appendChild(make('span', 'text-muted', question.type_label + ' · 답한 사람 '
+                + (question.answered || 0) + '/' + (question.total || 0)));
+            item.appendChild(head);
+            if (question.texts) {
+                var list = make('div', 'quiz-survey-texts');
+                if (!question.texts.length) list.appendChild(make('div', 'quiz-empty', '적은 답이 없습니다.'));
+                question.texts.forEach(function (entry) {
+                    var row = make('div', 'quiz-survey-text');
+                    row.appendChild(make('span', 'quiz-survey-text-name', entry.name));
+                    row.appendChild(make('span', null, entry.value));
+                    list.appendChild(row);
+                });
+                item.appendChild(list);
+                wrap.appendChild(item);
+                return;
+            }
+            if (question.scale) {
+                item.appendChild(make('p', 'quiz-survey-scale-note',
+                    question.scale.min + ' ' + (question.scale.min_label || '') + ' ↔ '
+                    + question.scale.max + ' ' + (question.scale.max_label || '')));
+            }
+            var bars = make('div', 'quiz-survey-bars');
+            (question.options || []).forEach(function (option) {
+                var row = make('div', 'quiz-survey-bar-row');
+                row.appendChild(make('span', 'quiz-survey-bar-label', option.label));
+                var track = make('span', 'quiz-survey-bar-track');
+                var fill = make('i');
+                fill.style.width = (option.percent || 0) + '%';
+                track.appendChild(fill);
+                row.appendChild(track);
+                row.appendChild(make('span', 'quiz-survey-bar-value',
+                    option.count + '명 · ' + (option.percent || 0) + '%'));
+                bars.appendChild(row);
+            });
+            item.appendChild(bars);
+            wrap.appendChild(item);
+        });
+        if (responseCount === 0) {
+            wrap.appendChild(make('p', 'quiz-foot-note', '아직 응답이 없습니다.'));
+        }
+        return wrap;
+    }
+
+    /* 배포 결과의 설문 탭: 분포와 문항 × 학생 표. */
+    function renderResultsSurvey(data) {
+        var body = el('quiz-results-survey-body');
+        if (!body) return;
+        body.innerHTML = '';
+        var survey = data && data.survey;
+        var meta = el('quiz-results-survey-meta');
+        var csvButton = el('btn-quiz-results-survey-csv');
+        if (!survey) {
+            if (meta) meta.textContent = '';
+            if (csvButton) csvButton.classList.add('hidden');
+            body.appendChild(make('div', 'quiz-empty',
+                '이 문제지에는 풀기 전 설문이 없습니다. 문제지를 낸 뒤에는 붙일 수 없으니, 편집에서 설문을 붙이고 새로 내 주세요.'));
+            return;
+        }
+        if (meta) {
+            var everyone = (data.student_count || 0) + (data.anonymous_count || 0);
+            meta.textContent = '· ' + survey.title + ' · 응답 ' + survey.response_count
+                + (everyone ? '/' + everyone : '') + ' · ' + survey.question_count + '문항'
+                + (survey.version_no ? ' (' + survey.version_no + '차 버전 기준)' : '');
+        }
+        if (csvButton) csvButton.classList.remove('hidden');
+        body.appendChild(surveyDistributionNode(survey.questions, survey.response_count));
+
+        var tableCard = make('div', 'card table-card quiz-survey-matrix');
+        var scroll = make('div', 'table-responsive quiz-matrix-scroll');
+        var table = make('table', 'modern-table quiz-answer-matrix');
+        var thead = make('thead');
+        var headRow = make('tr');
+        // 설문 표는 문항·응답자 순서를 그대로 보는 표라 머리글을 누르는 정렬을 두지 않는다.
+        var noHead = make('th', 'quiz-matrix-no', '번호');
+        noHead.dataset.sortable = 'false';
+        var promptHead = make('th', 'quiz-matrix-question', '질문');
+        promptHead.dataset.sortable = 'false';
+        headRow.appendChild(noHead);
+        headRow.appendChild(promptHead);
+        (survey.responses || []).forEach(function (response) {
+            var th = make('th', 'quiz-matrix-student');
+            th.dataset.sortable = 'false';
+            th.appendChild(make('span', null, response.name));
+            if (response.anonymous) th.appendChild(make('small', 'quiz-anon-meta', ' 익명'));
+            headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        var tbody = make('tbody');
+        (survey.questions || []).forEach(function (question, index) {
+            var tr = make('tr');
+            tr.appendChild(make('td', 'quiz-matrix-no', String(index + 1)));
+            tr.appendChild(make('td', 'quiz-matrix-question', question.prompt));
+            (survey.responses || []).forEach(function (response) {
+                var text = (response.answer_texts || {})[String(question.id)] || '';
+                var cell = make('td', 'quiz-answer-cell' + (text ? '' : ' is-empty'), text || '응답 없음');
+                tr.appendChild(cell);
+            });
+            tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        scroll.appendChild(table);
+        tableCard.appendChild(scroll);
+        body.appendChild(tableCard);
+    }
+
+    /* 같은 설문을 두 번 받았을 때(읽기 전·후) 무엇이 달라졌는지 본다. */
+    function fillCompareSelect(select, options, chosenId) {
+        if (!select) return;
+        select.innerHTML = '';
+        options.forEach(function (item) {
+            var option = make('option', null, shortDateTime(item.created_at) + ' · '
+                + (item.class_name || '링크') + ' #' + item.deployment_id
+                + ' · ' + item.response_count + '명');
+            option.value = String(item.deployment_id);
+            if (item.deployment_id === chosenId) option.selected = true;
+            select.appendChild(option);
+        });
+    }
+
+    function loadSurveyComparison(beforeId, afterId) {
+        if (!state.surveyId) return;
+        var query = '/api/user/surveys/' + state.surveyId + '/comparison';
+        var params = [];
+        if (beforeId) params.push('before_deployment_id=' + beforeId);
+        if (afterId) params.push('after_deployment_id=' + afterId);
+        if (params.length) query += '?' + params.join('&');
+        api(query).then(function (data) {
+            state.surveyCompare = data;
+            renderSurveyComparison(data);
+        }).catch(function (error) {
+            notify(error.message);
+        });
+    }
+
+    function renderSurveyComparison(data) {
+        var card = el('quiz-survey-compare-card');
+        var body = el('quiz-survey-compare-body');
+        var note = el('quiz-survey-compare-note');
+        if (!card || !body) return;
+        var options = (data && data.deployments) || [];
+        if (options.length < 2) {
+            card.classList.add('hidden');
+            return;
+        }
+        card.classList.remove('hidden');
+        fillCompareSelect(el('quiz-survey-compare-before'), options,
+            data.before ? data.before.deployment_id : 0);
+        fillCompareSelect(el('quiz-survey-compare-after'), options,
+            data.after ? data.after.deployment_id : 0);
+        if (note) {
+            note.textContent = (data.before && data.after)
+                ? '같이 응답한 학생 ' + data.matched_count + '명'
+                    + (data.same_version ? '' : ' · 두 링크의 설문 문항이 달라 학생별 변화는 세지 않습니다')
+                : '';
+        }
+        body.innerHTML = '';
+        if (!data.before || !data.after) {
+            body.appendChild(make('div', 'quiz-empty', '비교할 두 링크를 골라 주세요.'));
+            return;
+        }
+        if (!data.same_version) {
+            body.appendChild(make('p', 'quiz-foot-note',
+                '두 링크의 설문 문항이 달라 지금은 응답 분포만 보여 줍니다. 같은 문항으로 비교하려면 두 번 모두 같은 설문을 고치지 않은 상태로 내야 합니다.'));
+        }
+
+        (data.questions || []).forEach(function (question, index) {
+            var block = make('div', 'quiz-survey-compare-q');
+            var head = make('div', 'quiz-survey-dist-head');
+            head.appendChild(make('b', null, (index + 1) + '. ' + question.prompt));
+            head.appendChild(make('span', 'text-muted', question.type_label
+                + (question.changed ? ' · 답이 바뀐 학생 ' + question.changed + '명' : ' · 바뀐 답 없음')));
+            block.appendChild(head);
+            if (question.texts) {
+                var texts = make('div', 'quiz-survey-texts');
+                if (!question.texts.length) {
+                    texts.appendChild(make('div', 'quiz-empty', '같이 응답한 학생이 없습니다.'));
+                }
+                question.texts.forEach(function (entry) {
+                    var row = make('div', 'quiz-survey-text');
+                    row.appendChild(make('span', 'quiz-survey-text-name', entry.name));
+                    row.appendChild(make('span', null, entry.before || '응답 없음'));
+                    row.appendChild(make('span', 'quiz-survey-compare-arrow', '→'));
+                    row.appendChild(make('span', 'quiz-survey-compare-after-text', entry.after || '응답 없음'));
+                    texts.appendChild(row);
+                });
+                block.appendChild(texts);
+                body.appendChild(block);
+                return;
+            }
+            var table = make('table', 'quiz-survey-compare-table');
+            var thead = make('thead');
+            var headRow = make('tr');
+            ['보기', '읽기 전', '읽기 후', '변화'].forEach(function (label) {
+                headRow.appendChild(make('th', null, label));
+            });
+            thead.appendChild(headRow);
+            table.appendChild(thead);
+            var tbody = make('tbody');
+            (question.options || []).forEach(function (option) {
+                var delta = (option.after || 0) - (option.before || 0);
+                var row = make('tr');
+                row.appendChild(make('td', 'quiz-survey-compare-label', option.label));
+                row.appendChild(make('td', null, option.before + '명 · ' + (option.before_percent || 0) + '%'));
+                row.appendChild(make('td', null, option.after + '명 · ' + (option.after_percent || 0) + '%'));
+                var deltaCell = make('td', 'quiz-survey-compare-delta',
+                    delta > 0 ? '+' + delta : String(delta));
+                deltaCell.classList.add(delta > 0 ? 'up' : (delta < 0 ? 'down' : 'same'));
+                row.appendChild(deltaCell);
+                tbody.appendChild(row);
+            });
+            table.appendChild(tbody);
+            block.appendChild(table);
+            body.appendChild(block);
+        });
+
+        if ((data.students || []).length) {
+            var wrap = make('div', 'quiz-survey-compare-students');
+            wrap.appendChild(make('div', 'quiz-label-line', '학생별 답 (읽기 전 → 읽기 후)'));
+            var studentTable = make('table', 'quiz-survey-compare-table');
+            var sHead = make('thead');
+            var sHeadRow = make('tr');
+            var nameHead = make('th', null, '학생');
+            nameHead.dataset.sortable = 'false';
+            sHeadRow.appendChild(nameHead);
+            (data.questions || []).forEach(function (question, index) {
+                var th = make('th', null, String(index + 1));
+                th.title = question.prompt;
+                th.dataset.sortable = 'false';
+                sHeadRow.appendChild(th);
+            });
+            sHead.appendChild(sHeadRow);
+            studentTable.appendChild(sHead);
+            var sBody = make('tbody');
+            data.students.forEach(function (student) {
+                var row = make('tr');
+                row.appendChild(make('td', 'quiz-survey-compare-label', student.name));
+                (data.questions || []).forEach(function (question) {
+                    var key = String(question.id);
+                    var before = (student.before || {})[key] || '응답 없음';
+                    var after = (student.after || {})[key] || '응답 없음';
+                    var cell = make('td', 'quiz-survey-compare-cell');
+                    if (before === after) {
+                        cell.textContent = after;
+                    } else {
+                        cell.classList.add('is-changed');
+                        cell.appendChild(make('span', null, before));
+                        cell.appendChild(make('span', 'quiz-survey-compare-arrow', '→'));
+                        cell.appendChild(make('strong', null, after));
+                    }
+                    row.appendChild(cell);
+                });
+                sBody.appendChild(row);
+            });
+            studentTable.appendChild(sBody);
+            wrap.appendChild(studentTable);
+            body.appendChild(wrap);
+        }
+        var notes = [];
+        if ((data.only_before || []).length) {
+            notes.push('읽기 전에만 응답한 학생: ' + data.only_before.join(', '));
+        }
+        if ((data.only_after || []).length) {
+            notes.push('읽기 후에만 응답한 학생: ' + data.only_after.join(', '));
+        }
+        if (notes.length) body.appendChild(make('p', 'quiz-foot-note', notes.join(' / ')));
+    }
+
+    /* 설문 CSV: 행이 문항, 열이 응답자. 마지막 열에 응답 요약을 붙인다. */
+    function saveSurveyCsv() {
+        var survey = state.results && state.results.survey;
+        if (!survey) { notify('저장할 설문 결과가 없습니다.'); return; }
+        var responses = survey.responses || [];
+        var rows = [['번호', '질문'].concat(responses.map(function (response) {
+            return response.name + (response.anonymous ? ' (익명)' : '');
+        })).concat(['응답 요약'])];
+        (survey.questions || []).forEach(function (question, index) {
+            var line = [index + 1, question.prompt];
+            responses.forEach(function (response) {
+                line.push((response.answer_texts || {})[String(question.id)] || '');
+            });
+            if (question.texts) {
+                line.push('답한 사람 ' + (question.answered || 0) + '/' + (question.total || 0));
+            } else {
+                line.push((question.options || []).filter(function (option) {
+                    return option.count > 0;
+                }).map(function (option) {
+                    return option.label + ' ' + option.count;
+                }).join(' · '));
+            }
+            rows.push(line);
+        });
+        rows.push(['', '제출 시각'].concat(responses.map(function (response) {
+            return response.submitted_at || '';
+        })).concat(['']));
+        var csv = rows.map(function (row) {
+            return row.map(csvCell).join(',');
+        }).join('\r\n');
+        var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = (survey.title || 'survey') + '_설문응답.csv';
+        link.click();
+        URL.revokeObjectURL(link.href);
+    }
+
+    function loadSurveyResults() {
+        if (!state.surveyId) { go('quiz-survey'); return; }
+        api('/api/user/surveys/' + state.surveyId + '/results').then(function (data) {
+            state.surveyResults = data;
+            el('quiz-survey-results-title').textContent = data.title || '설문 결과';
+            el('quiz-survey-results-sub').textContent = '응답 ' + (data.response_count || 0) + '건 · 문항 '
+                + (data.question_count || 0) + '개'
+                + ((data.versions || []).length > 1 ? ' · 문항이 바뀐 버전은 나눠서 셉니다' : '');
+            el('quiz-survey-stat-responses').textContent = String(data.response_count || 0);
+            el('quiz-survey-stat-sets').textContent = String(data.set_count || 0);
+            el('quiz-survey-stat-deployments').textContent = String((data.deployments || []).length);
+            el('quiz-survey-stat-questions').textContent = String(data.question_count || 0);
+            var box = el('quiz-survey-results-body');
+            box.innerHTML = '';
+            if (!(data.versions || []).length) {
+                box.appendChild(make('div', 'quiz-empty',
+                    '아직 낸 응답이 없습니다. 문제지에 이 설문을 붙여 내면 학생이 설문을 먼저 하고 문제를 풉니다.'));
+                return;
+            }
+            data.versions.forEach(function (version) {
+                var block = make('div', 'quiz-survey-version');
+                var head = make('div', 'quiz-survey-version-head');
+                head.appendChild(make('b', null, version.version_no ? version.version_no + '차 버전' : '문항 정보 없음'));
+                head.appendChild(make('span', 'text-muted', '응답 ' + version.response_count + '건'
+                    + (version.created_at ? ' · ' + formatDateTime(version.created_at) : '')));
+                block.appendChild(head);
+                block.appendChild(surveyDistributionNode(version.questions, version.response_count));
+                box.appendChild(block);
+            });
+            loadSurveyComparison();
+        }).catch(function (error) { notify(error.message); });
+    }
+
     /* 역할을 먼저 확인해야 편집·삭제 버튼을 올바르게 그린다.
        역할 응답이 늦으면 목록이 버튼 없이 그려지므로 뷰를 그리기 전에 기다린다. */
     function loadRole() {
         if (state.role) return Promise.resolve();
         return api('/api/auth/me').then(function (me) {
             state.role = me.role || '';
-            document.querySelectorAll('#view-quiz-list .staff-only').forEach(function (node) {
+            document.querySelectorAll('[id^="view-quiz"] .staff-only').forEach(function (node) {
                 node.classList.toggle('hidden', !isStaff());
             });
         }).catch(function () {});
@@ -2113,6 +2961,9 @@
         else if (view === 'quiz-deploy') loadDeploy();
         else if (view === 'quiz-live') loadLive();
         else if (view === 'quiz-results') loadResults();
+        else if (view === 'quiz-survey') loadSurveys();
+        else if (view === 'quiz-survey-editor') loadSurveyEditor();
+        else if (view === 'quiz-survey-results') loadSurveyResults();
         else if (view === 'quiz-anonymous') loadAnonymous(1);
     }
 

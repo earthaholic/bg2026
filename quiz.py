@@ -18,6 +18,7 @@ from auth import get_current_staff, get_current_user
 from database import get_db_connection, write_audit_log
 import gdrive
 import quiz_draft
+import quiz_survey
 
 router = APIRouter(prefix='/api/user')
 public_router = APIRouter(prefix='/api/quiz')
@@ -182,6 +183,8 @@ def init_quiz_tables(connection=None):
             if column not in _table_columns(conn, 'QuizSets'):
                 conn.execute("ALTER TABLE QuizSets ADD COLUMN %s TEXT NOT NULL DEFAULT ''" % column)
         _retire_question_types(conn)
+        # 문제지를 풀기 전에 하는 설문(설문·문항·버전·응답 테이블과 SurveyId 열).
+        quiz_survey.init_quiz_survey_tables(conn)
         if connection is None:
             conn.commit()
     finally:
@@ -428,6 +431,7 @@ def _set_row(conn, row) -> Dict[str, Any]:
         "COALESCE(SUM(CASE WHEN ClassId > 0 OR Mode = 'students' THEN 1 ELSE 0 END), 0) AS Classes "
         'FROM QuizDeployments WHERE SetId = ?', (row['id'],)
     ).fetchone()
+    survey = quiz_survey.survey_summary(conn, row)
     return {
         'id': row['id'],
         'book_id': row['BookId'],
@@ -443,6 +447,9 @@ def _set_row(conn, row) -> Dict[str, Any]:
         'use_count': counts['Classes'] or 0,
         'deployment_count': counts['Total'] or 0,
         'time_limit_minutes': _time_limit_minutes(row),
+        'survey_id': survey['id'] if survey else 0,
+        'survey_title': survey['title'] if survey else '',
+        'survey_question_count': survey['question_count'] if survey else 0,
         'created_by': row['CreatedBy'],
         'updated_by': row['UpdatedBy'],
         'created_at': row['CreatedAt'],
@@ -583,6 +590,15 @@ def _time_limit_minutes(row) -> int:
         return _normalize_time_limit(row['TimeLimitMinutes'])
     except (IndexError, KeyError):
         return DEFAULT_TIME_LIMIT_MINUTES
+
+
+def _row_value(row, name: str, default=None):
+    """나중에 더한 열이 없는 옛 행도 안전하게 읽는다."""
+    try:
+        value = row[name]
+    except (IndexError, KeyError):
+        return default
+    return default if value is None else value
 
 
 def _deployment_version_id(row) -> int:
@@ -766,6 +782,8 @@ class SetUpdate(BaseModel):
     clear_book: bool = False
     note: Optional[str] = Field(None, max_length=1000)
     time_limit_minutes: Optional[int] = None
+    survey_id: Optional[int] = None
+    clear_survey: bool = False
     source_file_id: Optional[str] = Field(None, max_length=200)
     source_file_name: Optional[str] = Field(None, max_length=300)
     source_url: Optional[str] = Field(None, max_length=1000)
@@ -806,6 +824,16 @@ class PublicStart(BaseModel):
     student_name: str = Field('', max_length=60)
     anonymous: bool = False
     exam_date: str = Field('', max_length=10)
+
+
+class PublicSurvey(BaseModel):
+    """설문 제출. 응시자 확인은 문제 제출과 같은 규칙을 쓴다."""
+    student_id: Optional[int] = None
+    student_name: str = Field('', max_length=60)
+    anonymous: bool = False
+    exam_date: str = Field('', max_length=10)
+    duration_sec: int = 0
+    answers: Dict[str, Any] = Field(default_factory=dict)
 
 
 class AnonymousLinkRequest(BaseModel):
@@ -892,6 +920,11 @@ def get_quiz(set_id: int, current_user: Dict[str, Any] = Depends(get_current_use
         data = _set_row(conn, row)
         data['questions'] = [_question_row(item) for item in _question_rows(conn, set_id)]
         data['max_score'] = max_score_of(data['questions'])
+        # 문제지를 풀기 전에 하는 설문. 편집기가 고를 수 있는 설문 목록도 함께 준다.
+        data['survey'] = quiz_survey.survey_summary(conn, row)
+        if data['survey']:
+            data['survey']['questions'] = quiz_survey.survey_questions(conn, data['survey']['id'])
+        data['survey_options'] = quiz_survey.survey_options(conn)
         usages = conn.execute(
             '''SELECT d.*, (SELECT COUNT(*) FROM QuizAttempts a WHERE a.DeploymentId = d.id) AS Attempts
                FROM QuizDeployments d WHERE d.SetId = ? ORDER BY d.id DESC LIMIT 12''',
@@ -932,6 +965,8 @@ def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_cur
         _require_set(conn, set_id)
         rows = conn.execute(
             '''SELECT d.*, (SELECT COUNT(*) FROM QuizAttempts a WHERE a.DeploymentId = d.id) AS Attempts,
+                      COALESCE((SELECT COUNT(*) FROM QuizSurveyResponses r
+                                 WHERE r.DeploymentId = d.id), 0) AS SurveyResponses,
                       COALESCE(u.name, '') AS TeacherName, COALESCE(v.VersionNo, 0) AS VersionNo,
                       COALESCE(v.QuestionCount, 0) AS QuestionCount
                FROM QuizDeployments d
@@ -958,6 +993,8 @@ def list_deployments(set_id: int, current_user: Dict[str, Any] = Depends(get_cur
                 'created_at': item['CreatedAt'],
                 'closes_at': item['ClosesAt'],
                 'attempts': item['Attempts'],
+                'survey_responses': item['SurveyResponses'],
+                'has_survey': bool(_row_value(item, 'SurveyVersionId', 0)),
             })
         return {'set_id': set_id, 'items': items}
     finally:
@@ -1009,6 +1046,14 @@ def update_quiz(set_id: int, payload: SetUpdate, current_user: Dict[str, Any] = 
         if payload.note is not None:
             fields.append('Note = ?')
             params.append(_clean_text(payload.note, 1000))
+        if payload.clear_survey:
+            fields.append('SurveyId = 0')
+        elif payload.survey_id is not None:
+            survey_row = quiz_survey.survey_row(conn, payload.survey_id)
+            if survey_row is None:
+                raise HTTPException(status_code=404, detail='설문을 찾을 수 없습니다.')
+            fields.append('SurveyId = ?')
+            params.append(survey_row['id'])
         if not fields:
             return before
         fields.append('UpdatedBy = ?')
@@ -1042,14 +1087,25 @@ def delete_quiz(set_id: int, force: bool = False,
             'SELECT COUNT(*) FROM QuizAttempts WHERE DeploymentId IN '
             '(SELECT id FROM QuizDeployments WHERE SetId = ?)', (set_id,)
         ).fetchone()[0]
+        # 문제지를 지우면 그 링크로 받은 설문 응답도 함께 지운다.
+        survey_responses = conn.execute(
+            'SELECT COUNT(*) FROM QuizSurveyResponses WHERE DeploymentId IN '
+            '(SELECT id FROM QuizDeployments WHERE SetId = ?)', (set_id,)
+        ).fetchone()[0]
         if deployments and not force:
+            parts = ['수업에 낸 적이 %d번' % len(deployments), '학생 응답이 %d건' % attempts]
+            if survey_responses:
+                parts.append('설문 응답이 %d건' % survey_responses)
             raise HTTPException(
                 status_code=409,
-                detail='수업에 낸 적이 %d번, 학생 응답이 %d건 있습니다. 함께 지우려면 한 번 더 확인해 주세요.'
-                       % (len(deployments), attempts))
+                detail=', '.join(parts) + ' 있습니다. 함께 지우려면 한 번 더 확인해 주세요.'
+            )
         before = _set_row(conn, row)
         conn.execute(
             'DELETE FROM QuizAttempts WHERE DeploymentId IN '
+            '(SELECT id FROM QuizDeployments WHERE SetId = ?)', (set_id,))
+        conn.execute(
+            'DELETE FROM QuizSurveyResponses WHERE DeploymentId IN '
             '(SELECT id FROM QuizDeployments WHERE SetId = ?)', (set_id,))
         conn.execute(
             'DELETE FROM QuizDeploymentStudents WHERE DeploymentId IN '
@@ -1065,7 +1121,8 @@ def delete_quiz(set_id: int, force: bool = False,
         write_audit_log('QuizSets', set_id, 'DELETE', before, None, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
-        return {'ok': True, 'deployments_removed': len(deployments), 'attempts_removed': attempts}
+        return {'ok': True, 'deployments_removed': len(deployments), 'attempts_removed': attempts,
+                'survey_responses_removed': survey_responses}
     finally:
         conn.close()
 
@@ -1078,12 +1135,13 @@ def duplicate_quiz(set_id: int, current_user: Dict[str, Any] = Depends(get_curre
         now = _iso()
         cursor = conn.execute(
             '''INSERT INTO QuizSets (BookId, BookTitle, Title, LevelLabel, SectionsJson, Note,
-                                    SourceFileId, SourceFileName, SourceUrl,
+                                    SourceFileId, SourceFileName, SourceUrl, SurveyId,
                                     CreatedBy, UpdatedBy, CreatedAt, UpdatedAt)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
             (source['BookId'], source['BookTitle'], _clean_text(source['Title'] + ' (복제)', 200),
              source['LevelLabel'], '[]', source['Note'], source['SourceFileId'],
              source['SourceFileName'], source['SourceUrl'],
+             _as_int(_row_value(source, 'SurveyId')),
              current_user['username'], current_user['username'], now, now),
         )
         new_id = cursor.lastrowid
@@ -1415,16 +1473,20 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
             raise HTTPException(status_code=400, detail='문제지를 낼 학생을 골라 주세요.')
 
         version = ensure_quiz_version(conn, set_id, current_user)
+        # 낼 때의 설문 문항도 굳혀 둔다. 나중에 설문을 고쳐도 이 링크는 낼 때 문항을 쓴다.
+        survey_version_id = quiz_survey.deployment_survey_version(conn, set_row, current_user)
         time_limit = _time_limit_minutes(set_row)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes)
-               VALUES (?,?,?,?,?,'active',?,?,?,?,?,?,?)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes,
+                   SurveyVersionId)
+               VALUES (?,?,?,?,?,'active',?,?,?,?,?,?,?,?)''',
             (set_id, class_id, deploy_name, deploy_teacher,
              token, _iso(opened), _iso(opened + timedelta(minutes=minutes)),
-             current_user['username'], _iso(opened), mode, version['id'], time_limit),
+             current_user['username'], _iso(opened), mode, version['id'], time_limit,
+             survey_version_id),
         )
         deployment_id = cursor.lastrowid
         # 고른 학생을 그대로 명단으로 남긴다. 나중에 반 배정이 바뀌어도 이 링크의 명단은 그대로다.
@@ -1438,7 +1500,8 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
         write_audit_log('QuizDeployments', deployment_id, 'INSERT', None,
                         {'SetId': set_id, 'mode': mode, 'minutes': minutes,
                          'students': [student['RowId'] for student in roster],
-                         'VersionNo': version['version_no']},
+                         'VersionNo': version['version_no'],
+                         'SurveyVersionId': survey_version_id},
                         None, current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -1457,6 +1520,7 @@ def deploy_quiz(set_id: int, payload: DeployRequest, request: Request,
             'time_limit_minutes': time_limit,
             'version_no': version['version_no'],
             'question_count': version['question_count'],
+            'survey': quiz_survey.survey_summary(conn, set_row),
         }
     finally:
         conn.close()
@@ -1473,20 +1537,24 @@ def start_preview(set_id: int, request: Request, minutes: int = 120,
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 풀어 볼 수 없습니다.')
         minutes = _normalize_open_minutes(minutes, default=120)
+        set_row = _require_set(conn, set_id)
         version = ensure_quiz_version(conn, set_id, current_user)
+        survey_version_id = quiz_survey.deployment_survey_version(conn, set_row, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes)
-               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?,'preview',?,0)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes,
+                   SurveyVersionId)
+               VALUES (?,0,'테스트 풀기',?,?,'active',?,?,?,?,'preview',?,0,?)''',
             (set_id, current_user['username'], token, _iso(opened),
              _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
-             version['id']),
+             version['id'], survey_version_id),
         )
         write_audit_log('QuizDeployments', cursor.lastrowid, 'INSERT', None,
                         {'SetId': set_id, 'preview': True, 'minutes': minutes,
-                         'VersionNo': version['version_no']}, None,
+                         'VersionNo': version['version_no'],
+                         'SurveyVersionId': survey_version_id}, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -1498,6 +1566,7 @@ def start_preview(set_id: int, request: Request, minutes: int = 120,
             'question_count': len(questions),
             'version_no': version['version_no'],
             'preview': True,
+            'survey': quiz_survey.survey_summary(conn, set_row),
         }
     finally:
         conn.close()
@@ -1518,21 +1587,25 @@ def deploy_open_quiz(set_id: int, payload: DeployRequest, request: Request,
         if not questions:
             raise HTTPException(status_code=400, detail='문항이 없는 문제지는 낼 수 없습니다.')
         minutes = _normalize_open_minutes(payload.minutes, default=60)
+        set_row = _require_set(conn, set_id)
         version = ensure_quiz_version(conn, set_id, current_user)
+        survey_version_id = quiz_survey.deployment_survey_version(conn, set_row, current_user)
         opened = _now()
         token = secrets.token_urlsafe(12)
         cursor = conn.execute(
             '''INSERT INTO QuizDeployments (SetId, ClassId, ClassName, TeacherUsername, AccessToken,
-                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes)
-               VALUES (?,0,'익명 응시',?,?,'active',?,?,?,?,'open',?,?)''',
+                   Status, OpensAt, ClosesAt, CreatedBy, CreatedAt, Mode, VersionId, TimeLimitMinutes,
+                   SurveyVersionId)
+               VALUES (?,0,'익명 응시',?,?,'active',?,?,?,?,'open',?,?,?)''',
             (set_id, current_user['username'], token, _iso(opened),
              _iso(opened + timedelta(minutes=minutes)), current_user['username'], _iso(opened),
-             version['id'], _time_limit_minutes(_require_set(conn, set_id))),
+             version['id'], _time_limit_minutes(set_row), survey_version_id),
         )
         deployment_id = cursor.lastrowid
         write_audit_log('QuizDeployments', deployment_id, 'INSERT', None,
                         {'SetId': set_id, 'open': True, 'minutes': minutes,
-                         'VersionNo': version['version_no']}, None,
+                         'VersionNo': version['version_no'],
+                         'SurveyVersionId': survey_version_id}, None,
                         current_user['username'], current_user.get('role', ''), connection=conn)
         conn.commit()
         base = str(request.base_url).rstrip('/')
@@ -1549,6 +1622,7 @@ def deploy_open_quiz(set_id: int, payload: DeployRequest, request: Request,
             'minutes': minutes,
             'question_count': version['question_count'],
             'version_no': version['version_no'],
+            'survey': quiz_survey.survey_summary(conn, set_row),
         }
     finally:
         conn.close()
@@ -1570,6 +1644,18 @@ def deployment_status(deployment_id: int, current_user: Dict[str, Any] = Depends
         roster = _roster_rows(students, attempts)
         closes = _parse_iso(row['ClosesAt'])
         remaining = int((closes - _now()).total_seconds()) if closes else 0
+        # 교실 화면이 '설문 몇 명 냈는지'를 함께 보여 준다.
+        survey = quiz_survey.deployment_survey(conn, row)
+        survey_status = None
+        if survey:
+            survey_status = {
+                'id': survey['id'],
+                'title': survey['title'],
+                'question_count': survey['question_count'],
+                'response_count': conn.execute(
+                    'SELECT COUNT(*) FROM QuizSurveyResponses WHERE DeploymentId = ?',
+                    (deployment_id,)).fetchone()[0],
+            }
         return {
             'id': row['id'],
             'set_id': row['SetId'],
@@ -1585,6 +1671,7 @@ def deployment_status(deployment_id: int, current_user: Dict[str, Any] = Depends
             'anonymous_count': sum(1 for item in roster if item['anonymous']),
             'total_count': len(roster),
             'roster': roster,
+            'survey': survey_status,
         }
     finally:
         conn.close()
@@ -1738,6 +1825,8 @@ def deployment_results(deployment_id: int, current_user: Dict[str, Any] = Depend
             ),
             'students': rows,
             'questions': per_question,
+            # 이 링크의 설문 결과(문항별 분포·응답자별 답). 설문이 없으면 None.
+            'survey': quiz_survey.deployment_results(conn, row),
         }
     finally:
         conn.close()
@@ -2152,11 +2241,57 @@ def public_quiz(token: str):
             'time_limit_sec': time_limit_sec,
             'preview': preview,
             'questions': questions,
+            # 문제를 풀기 전에 먼저 하는 설문. 낼 때 고정한 문항을 그대로 보여 준다.
+            'survey': quiz_survey.public_survey(conn, deployment),
             'students': [
                 {'id': item['RowId'], 'name': item['Name'], 'submitted': item['RowId'] in submitted_ids}
                 for item in students
             ],
         }
+    finally:
+        conn.close()
+
+
+@public_router.post('/{token}/enter')
+def public_enter(token: str, payload: PublicStart):
+    """이름을 확정한 뒤 설문을 해야 하는지 알려 준다.
+
+    여기서는 풀이 시간을 세지 않는다. 설문을 낸 뒤에 `/start`를 불러 타이머를 건다.
+    """
+    conn = get_db_connection()
+    try:
+        deployment = _active_deployment(conn, token)
+        survey = quiz_survey.public_survey(conn, deployment)
+        if _deployment_mode(deployment) == 'preview':
+            return {'ok': True, 'preview': True, 'survey_required': bool(survey),
+                    'survey_answered': False}
+        submitter = _resolve_submitter(conn, deployment, payload)
+        identity = _identity_key(submitter['student_row'], submitter['name'], submitter['exam_date'])
+        answered = bool(quiz_survey.response_row(conn, deployment['id'], identity))
+        return {'ok': True, 'preview': False, 'survey_required': bool(survey),
+                'survey_answered': answered,
+                'survey_title': survey['title'] if survey else '',
+                'survey_question_count': survey['question_count'] if survey else 0}
+    finally:
+        conn.close()
+
+
+@public_router.post('/{token}/survey')
+def public_survey_submit(token: str, payload: PublicSurvey):
+    """설문 응답을 저장한다. 문제를 안 풀고 나가도 이 답은 남는다."""
+    conn = get_db_connection()
+    try:
+        deployment = _active_deployment(conn, token)
+        if _deployment_mode(deployment) == 'preview':
+            return {'ok': True, 'preview': True, 'saved': False}
+        submitter = _resolve_submitter(conn, deployment, payload)
+        identity = _identity_key(submitter['student_row'], submitter['name'], submitter['exam_date'])
+        saved = quiz_survey.save_response(conn, deployment, submitter, identity,
+                                          payload.answers, payload.duration_sec)
+        if not saved:
+            raise HTTPException(status_code=400, detail='이 링크에는 설문이 없습니다.')
+        return {'ok': True, 'saved': True, 'submitted_at': _iso(),
+                'version_no': saved['version_no'], 'question_count': saved['question_count']}
     finally:
         conn.close()
 
@@ -2441,6 +2576,13 @@ def save_import(meta: Dict[str, Any], validated: List[Dict[str, Any]],
             write_audit_log('QuizQuestions', row['id'], 'INSERT', None, _question_row(row), None,
                             current_user['username'], current_user.get('role', ''), connection=conn)
             order_no += 1
+        # 초안에 설문 절이 있으면 새 설문을 만들어 이 문제지에 붙인다.
+        survey_meta = meta.get('survey') or {}
+        if survey_meta.get('questions'):
+            survey_id = quiz_survey.save_draft_survey(
+                conn, survey_meta, current_user,
+                fallback_title=_clean_text(meta.get('title'), 180))
+            conn.execute('UPDATE QuizSets SET SurveyId = ? WHERE id = ?', (survey_id, set_id))
         set_row = _require_set(conn, set_id)
         write_audit_log('QuizSets', set_id, 'UPDATE', None,
                         {'imported': len(validated), 'source': meta.get('source_file_name', '')}, None,
@@ -2485,5 +2627,12 @@ def import_quiz(payload: ImportPayload, current_user: Dict[str, Any] = Depends(g
         for key in ('title', 'book_title', 'level_label'):
             if not str(meta.get(key) or '').strip():
                 meta[key] = parsed.get(key, '')
+        # `설문:` 절이 있으면 설문도 함께 만든다.
+        if parsed.get('survey_questions'):
+            meta['survey'] = {
+                'title': parsed.get('survey_title', ''),
+                'intro': parsed.get('survey_intro', ''),
+                'questions': parsed['survey_questions'],
+            }
     validated = validate_import_questions(raw_questions)
     return save_import(meta, validated, current_user)

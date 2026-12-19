@@ -73,6 +73,7 @@ from tuition_collection import router as tuition_collection_router, init_tuition
 import gdrive
 import quiz_guide
 from quiz import router as quiz_router, public_router as quiz_public_router, init_quiz_tables
+from quiz_survey import router as quiz_survey_router
 from consultation_payroll import router as consultation_router, payroll_consultation_rows, freeze_payroll_consultations
 from jose import jwt
 from mcp_read_api import router as mcp_read_router
@@ -95,6 +96,7 @@ app.include_router(csv_class_links_router)
 app.include_router(studylog_completion_router)
 app.include_router(tuition_collection_router)
 app.include_router(quiz_router)
+app.include_router(quiz_survey_router)
 app.include_router(quiz_public_router)
 
 # Mount static & template files
