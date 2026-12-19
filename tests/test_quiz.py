@@ -117,6 +117,30 @@ class QuizGradingTests(unittest.TestCase):
         self.assertEqual(score, 2)
 
 
+class QuizOptionTextTests(unittest.TestCase):
+    """보기 한 칸 안의 줄바꿈은 저장과 채점에서 그대로 살아 있어야 한다."""
+
+    def test_option_keeps_inner_line_breaks(self):
+        payload = quiz.QuestionPayload(type='choice', prompt='문제',
+                                       options=['첫 줄\n둘째 줄', '  둘째 보기  '],
+                                       answer=['0'])
+        data = quiz._validate_question(payload)
+        self.assertEqual(data['options'][0], '첫 줄\n둘째 줄')
+        self.assertEqual(data['options'][1], '둘째 보기')
+
+    def test_match_right_side_keeps_inner_line_breaks(self):
+        payload = quiz.QuestionPayload(type='match', prompt='문제',
+                                       options=['이랑', '고랑'],
+                                       answer=['높은 곳\n물이 잠기지 않음', '낮은 곳'])
+        data = quiz._validate_question(payload)
+        self.assertEqual(data['answer'][0], '높은 곳\n물이 잠기지 않음')
+
+    def test_choice_with_multiline_option_grades_by_index(self):
+        items = [question(1, 'choice', options=['첫 줄\n둘째 줄', '다른 보기'], answer=['0'])]
+        score, detail = quiz.grade_answers(items, {'1': 0})
+        self.assertEqual(score, 1)
+        self.assertTrue(detail['1']['correct'])
+
 
 if __name__ == '__main__':
     unittest.main()

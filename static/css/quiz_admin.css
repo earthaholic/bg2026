@@ -49,12 +49,14 @@
 /* 선택지 칸: 한 칸에 보기 하나 (구글 폼과 같은 모양) */
 .quiz-option-list { display: flex; flex-direction: column; gap: .35rem; }
 .quiz-option-rows { display: flex; flex-direction: column; gap: .35rem; }
-.quiz-option-row { display: flex; align-items: center; gap: .4rem; }
-.quiz-option-row .form-control { flex: 1; min-width: 0; width: auto; }
-.quiz-option-no { flex: none; width: 16px; text-align: right; font-size: .68rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.quiz-option-radio { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: pointer; }
-.quiz-option-arrow { flex: none; font-size: .72rem; color: var(--text-dim); }
-.quiz-option-remove, .quiz-option-move { flex: none; padding: .15rem .5rem; line-height: 1.2; color: var(--text-muted); }
+.quiz-option-row { display: flex; align-items: flex-start; gap: .4rem; }
+/* 칸 안에서 Enter로 줄을 바꿀 수 있게 여러 줄 입력을 쓰고, 줄 수만큼 높이를 늘린다. */
+.quiz-option-row .form-control { flex: 1; min-width: 0; width: auto; min-height: 32px; padding: .35rem .5rem;
+    line-height: 1.45; resize: none; overflow: hidden; }
+.quiz-option-no { flex: none; width: 16px; padding-top: .45rem; text-align: right; font-size: .68rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.quiz-option-radio { flex: none; width: 16px; height: 16px; margin: .45rem 0 0; accent-color: var(--primary); cursor: pointer; }
+.quiz-option-arrow { flex: none; padding-top: .45rem; font-size: .72rem; color: var(--text-dim); }
+.quiz-option-remove, .quiz-option-move { flex: none; margin-top: .1rem; padding: .15rem .5rem; line-height: 1.2; color: var(--text-muted); }
 .quiz-option-remove:disabled, .quiz-option-move:disabled { opacity: .35; cursor: default; }
 .quiz-option-add { align-self: flex-start; margin-top: .1rem; }
 .quiz-blank-answers { display: flex; flex-direction: column; gap: .35rem; }
@@ -78,7 +80,7 @@
 .quiz-phone-body { padding: .8rem .7rem .9rem; min-height: 240px; }
 .quiz-phone-kicker { font-size: .58rem; font-weight: 700; color: #2563eb; margin-bottom: .3rem; }
 .quiz-phone-prompt { font-size: .82rem; font-weight: 800; line-height: 1.4; letter-spacing: -.02em; color: #0f172a; margin-bottom: .7rem; }
-.quiz-phone-option { min-height: 30px; display: flex; align-items: center; padding: 0 .6rem; margin-bottom: .3rem; background: #fff; border: 1.5px solid #e6ebf3; border-radius: 8px; font-size: .64rem; font-weight: 600; color: #334155; }
+.quiz-phone-option { min-height: 30px; display: flex; align-items: center; padding: .35rem .6rem; margin-bottom: .3rem; background: #fff; border: 1.5px solid #e6ebf3; border-radius: 8px; font-size: .64rem; font-weight: 600; line-height: 1.45; color: #334155; white-space: pre-line; text-align: left; }
 .quiz-phone-match { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; }
 .quiz-phone-textarea { min-height: 70px; padding: .5rem; border: 1.5px solid #2563eb; border-radius: 10px; background: #fff; font-size: .62rem; color: #94a3b8; }
 .quiz-phone-foot { display: flex; gap: .35rem; padding: .5rem .7rem .9rem; }

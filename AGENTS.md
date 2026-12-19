@@ -544,8 +544,10 @@ JWT `role` 클레임 / `_app_users.role` 기준 4단계:
 - 검증: `tests/test_quiz_survey.py`의 `test_comparison_shows_what_changed`, `node --test tests/test_quiz_survey_ui.js`.
 
 ## 문제지·설문 선택지 칸
-- 편집기에서 보기·항목·선택지는 글자 한 칸에 하나씩 적습니다(`quiz_admin.js`의 `optionList()`). Enter는 다음 칸, 비어 있는 칸에서 Backspace는 그 칸 지우기, 여러 줄 붙여넣기는 줄마다 칸으로 나눠 담습니다.
+- 편집기에서 보기·항목·선택지는 한 칸에 하나씩 적습니다(`quiz_admin.js`의 `optionList()`). 칸은 여러 줄 입력(textarea)이라 Enter는 칸 안에서 줄바꿈이고, Alt+Enter나 ＋ 버튼이 다음 칸입니다. 마지막 칸에 글을 쓰면 다음 칸이 따라 생기고, 비어 있는 칸에서 Backspace는 그 칸을 지웁니다.
+- 빈 칸에 여러 줄을 붙여넣으면 보기 목록으로 보고 줄마다 칸으로 나눕니다. 이미 적어 둔 칸에서는 줄바꿈을 그대로 넣습니다.
 - 객관식 정답은 보기 칸 왼쪽 라디오로 고르고, 순서 배열 항목은 ↑↓로 자리를 옮깁니다. 짝 연결은 왼쪽·오른쪽 두 칸을 씁니다.
 - 빈칸 채우기의 정답 칸은 문제의 `___` 수만큼 만들며, 문제를 고쳐 빈칸 수가 바뀌면 정답 칸을 다시 맞추고 적은 값은 유지합니다.
-- 저장은 기존 `options` 배열을 그대로 보내므로 서버 검증·초안 가져오기·결과 화면은 바뀌지 않습니다.
-- 검증: `node --test tests/test_quiz_option_fields_ui.js`.
+- 보기의 줄바꿈은 저장과 표시에서 그대로 살아 있습니다. 서버 `_clean_text`는 앞뒤 공백만 지우고, 학생 화면(`.q-option`·`.q-match-item`)과 편집기 미리보기(`.quiz-phone-option`)는 `white-space: pre-line`으로 보여 줍니다. CSV는 모든 칸을 따옴표로 감싸므로 줄바꿈이 그대로 남습니다.
+- 저장은 기존 `options` 배열을 그대로 보내므로 초안 가져오기·채점·결과 화면은 바뀌지 않습니다.
+- 검증: `node --test tests/test_quiz_option_fields_ui.js`, `tests/test_quiz.py`의 `QuizOptionTextTests`.

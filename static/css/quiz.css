@@ -69,9 +69,10 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 
 /* 공통 선택 카드 */
 .q-options { display: flex; flex-direction: column; gap: 9px; }
-.q-option { display: flex; align-items: center; height: 56px; padding: 0 16px; background: #fff;
+/* 보기에 줄바꿈이 있으면 그대로 여러 줄로 보여 준다. */
+.q-option { display: flex; align-items: center; min-height: 56px; height: auto; padding: 10px 16px; background: #fff;
     border: 1.5px solid var(--q-line); border-radius: 13px; font-size: 16px; font-weight: 600; color: #334155;
-    text-align: left; }
+    line-height: 1.45; white-space: pre-line; text-align: left; }
 .q-option .mark { width: 22px; height: 22px; border-radius: 999px; border: 2px solid #d6dde8; margin-left: auto; flex: none; }
 .q-option.on { border-color: var(--q-blue); background: var(--q-blue-soft); color: #1d4ed8; }
 .q-option.on .mark { border-color: var(--q-blue); background: var(--q-blue); }
@@ -81,7 +82,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .q-match-col { display: flex; flex-direction: column; gap: 8px; }
 .q-match-item { min-height: 58px; display: flex; align-items: center; padding: 8px 11px; background: #fff;
     border: 1.5px solid var(--q-line); border-radius: 11px; font-size: 12.5px; font-weight: 600; line-height: 1.35;
-    color: #334155; text-align: left; }
+    color: #334155; text-align: left; white-space: pre-line; }
 .q-match-item .no { width: 17px; height: 17px; border-radius: 999px; background: #e8f0ff; color: var(--q-blue);
     font-size: 9.5px; font-weight: 800; display: grid; place-items: center; margin-right: 7px; flex: none; }
 .q-match-item.on { border-color: var(--q-blue); background: var(--q-blue-soft); color: #1d4ed8; }
@@ -91,7 +92,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 /* 빈칸 */
 .q-words { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
 .q-word { font-size: 13px; font-weight: 600; padding: 9px 13px; border-radius: 999px; background: #fff;
-    border: 1.5px solid var(--q-line); color: #334155; }
+    border: 1.5px solid var(--q-line); color: #334155; white-space: pre-line; text-align: left; }
 .q-word.used { color: #b6c0cd; text-decoration: line-through; background: #f1f4f9; border-color: #eef1f6; }
 .q-word.on { border-color: var(--q-blue); background: var(--q-blue-soft); color: #1d4ed8; }
 .q-sentence { background: #fff; border: 1.5px solid var(--q-line); border-radius: 13px; padding: 16px 16px;

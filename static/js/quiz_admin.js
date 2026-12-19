@@ -517,7 +517,8 @@
                 var no = row.querySelector('.quiz-option-no');
                 if (no) no.textContent = String(index + 1);
                 var removeButton = row.querySelector('.quiz-option-remove');
-                if (removeButton) removeButton.disabled = list.length <= settings.min;
+                // 빈 칸은 언제든 지우고, 채운 칸은 최소 개수 밑으로 지우지 않는다.
+                if (removeButton) removeButton.disabled = rowIsEmpty(row) ? list.length <= 1 : filledCount() <= settings.min;
                 var up = row.querySelector('.quiz-option-up');
                 if (up) up.disabled = index === 0;
                 var down = row.querySelector('.quiz-option-down');
@@ -545,6 +546,33 @@
             if (settings.onChange) settings.onChange(read());
         }
 
+        function filledCount() {
+            return nodes().filter(function (row) { return !rowIsEmpty(row); }).length;
+        }
+
+        /* 적은 줄 수만큼 칸 높이를 늘린다. */
+        function autosize(node) {
+            if (!node || node.tagName !== 'TEXTAREA') return;
+            node.style.height = 'auto';
+            node.style.height = Math.max(32, node.scrollHeight) + 'px';
+        }
+
+        function autosizeAll() {
+            nodes().forEach(function (row) {
+                autosize(field(row));
+                autosize(field(row, 'right'));
+            });
+        }
+
+        /* 마지막 칸에 글이 있으면 다음에 적을 빈 칸을 하나 붙여 둔다. */
+        function ensureSpareRow() {
+            var list = nodes();
+            if (!list.length || list.length >= settings.max) return;
+            if (rowIsEmpty(list[list.length - 1])) return;
+            var created = addRow(null, null);
+            if (created) renumber();
+        }
+
         function buildRow(item) {
             var number = nodes().length + 1;
             var row = make('div', 'quiz-option-row');
@@ -557,8 +585,8 @@
                 radio.setAttribute('aria-label', number + '번 보기를 정답으로');
                 row.appendChild(radio);
             }
-            var text = make('input', 'form-control quiz-option-input');
-            text.type = 'text';
+            var text = make('textarea', 'form-control quiz-option-input');
+            text.rows = 1;
             text.maxLength = 200;
             text.value = (item && item.text) || '';
             text.placeholder = settings.kind === 'pair' ? '왼쪽' : settings.placeholder;
@@ -566,8 +594,8 @@
             row.appendChild(text);
             if (settings.kind === 'pair') {
                 row.appendChild(make('span', 'quiz-option-arrow', '→'));
-                var rightField = make('input', 'form-control quiz-option-right');
-                rightField.type = 'text';
+                var rightField = make('textarea', 'form-control quiz-option-right');
+                rightField.rows = 1;
                 rightField.maxLength = 200;
                 rightField.value = (item && item.right) || '';
                 rightField.placeholder = settings.rightPlaceholder;
@@ -601,7 +629,8 @@
 
         function removeRow(row) {
             var list = nodes();
-            if (!row || list.length <= settings.min) return;
+            if (!row || list.length <= 1) return;
+            if (!rowIsEmpty(row) && filledCount() <= settings.min) return;
             var index = list.indexOf(row);
             var neighbor = list[index - 1] || list[index + 1] || null;
             row.remove();
@@ -643,7 +672,15 @@
         });
 
         rows.addEventListener('input', function (event) {
-            if (!event.target.classList || !event.target.classList.contains('form-control')) return;
+            var target = event.target;
+            if (!target.classList || !target.classList.contains('form-control')) return;
+            autosize(target);
+            var list = nodes();
+            // 마지막 칸에 쓰기 시작하면 다음에 적을 칸을 미리 만들어 둔다.
+            if (target.closest('.quiz-option-row') === list[list.length - 1]
+                && !rowIsEmpty(target.closest('.quiz-option-row'))) {
+                ensureSpareRow();
+            }
             if (settings.onChange) settings.onChange(read());
         });
 
@@ -657,20 +694,16 @@
             var row = target.closest('.quiz-option-row');
             var list = nodes();
             var position = list.indexOf(row);
-            if (event.key === 'Enter') {
+            if (event.key === 'Enter' && (event.altKey || event.ctrlKey || event.metaKey)) {
+                // Alt+Enter는 지금 칸에 줄을 붙이지 않고 다음 칸을 만든다.
                 event.preventDefault();
-                if (position === list.length - 1) {
-                    var created = addRow(null, row);
-                    if (created) {
-                        changed();
-                        var next = field(created) || field(created, 'right');
-                        if (next) next.focus();
-                    }
-                } else if (list[position + 1]) {
-                    var following = field(list[position + 1]) || field(list[position + 1], 'right');
-                    if (following) following.focus();
+                var created = addRow(null, row);
+                if (created) {
+                    changed();
+                    var next = field(created) || field(created, 'right');
+                    if (next) { next.focus(); autosize(next); }
                 }
-            } else if (event.key === 'Backspace' && position >= 0 && list.length > settings.min && rowIsEmpty(row)) {
+            } else if (event.key === 'Backspace' && position >= 0 && rowIsEmpty(row) && list.length > 1) {
                 event.preventDefault();
                 removeRow(row);
             }
@@ -683,6 +716,9 @@
             if (text.indexOf('\n') === -1) return;
             var target = event.target;
             if (!target.classList || !target.classList.contains('form-control')) return;
+            // 빈 칸에 여러 줄을 붙여넣으면 보기 목록으로 보고 칸을 나눈다.
+            // 이미 적어 둔 칸에서는 줄바꿈을 그대로 넣는다.
+            if (String(target.value || '').trim()) return;
             event.preventDefault();
             var lines = text.replace(/\r\n?/g, '\n').split('\n')
                 .map(function (line) { return line.replace(/^[\s>*•·\-0-9.()①-⑳]+/, '').trim(); })
@@ -721,6 +757,8 @@
             var pick = Math.min(Math.max(0, Number(settings.answerIndex) || 0), Math.max(0, radios.length - 1));
             if (radios[pick]) radios[pick].checked = true;
         }
+        autosizeAll();
+        ensureSpareRow();
         renumber();
 
         host.quizOptionList = { read: read, nodes: nodes };
@@ -740,6 +778,8 @@
         if (config && config.id) host.id = config.id;
         wrap.appendChild(host);
         if (hint) wrap.appendChild(make('p', 'quiz-foot-note', hint));
+        wrap.appendChild(make('p', 'quiz-foot-note',
+            'Enter는 칸 안에서 줄바꿈, Alt+Enter나 ＋ 버튼은 다음 칸입니다.'));
         parent.appendChild(wrap);
         optionList(host, config);
         return host;
