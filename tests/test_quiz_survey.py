@@ -99,6 +99,7 @@ class QuizSurveyTests(unittest.TestCase):
         for path in ('/api/user/surveys', '/api/user/surveys/{survey_id}',
                      '/api/user/surveys/{survey_id}/questions',
                      '/api/user/surveys/{survey_id}/results',
+                     '/api/user/surveys/{survey_id}/responses',
                      '/api/quiz/{token}/enter', '/api/quiz/{token}/survey'):
             self.assertIn(path, paths)
 
@@ -226,6 +227,53 @@ class QuizSurveyTests(unittest.TestCase):
         self.assertEqual(results['questions'][2]['texts'][0]['value'], '제목이 궁금해요')
         self.assertEqual(results['responses'][0]['answer_texts'][str(self.choice['id'])], '아주 좋아요')
         self.assertEqual(results['responses'][0]['answer_texts'][str(self.scale['id'])], '4')
+
+    def test_raw_responses_export_every_answer(self):
+        survey = self.make_survey()
+        deployment = self.deploy()
+        quiz.public_survey_submit(deployment['token'], quiz.PublicSurvey(
+            student_id=1, answers=self.answers()))
+        raw = quiz_survey.survey_raw_responses(self.conn, survey['id'])
+        self.assertEqual(raw['response_count'], 1)
+        self.assertEqual([item['version_no'] for item in raw['versions']], [1])
+        self.assertEqual([item['prompt'] for item in raw['versions'][0]['questions']],
+                         ['이 책을 읽고 싶나요?', '읽는 것을 얼마나 좋아하나요?', '궁금한 점'])
+        response = raw['responses'][0]
+        self.assertEqual(response['name'], '가 학생')
+        self.assertEqual(response['deployment_id'], deployment['id'])
+        self.assertEqual(response['version_no'], 1)
+        self.assertEqual(response['exam_date'], quiz.date.today().isoformat())
+        self.assertEqual(response['answers'], {
+            str(self.choice['id']): '아주 좋아요',
+            str(self.scale['id']): '4',
+            str(self.text['id']): '제목이 궁금해요',
+        })
+        routed = quiz_survey.get_survey_responses(survey['id'], current_user=TEACHER)
+        self.assertEqual(routed['response_count'], 1)
+        self.assertEqual(routed['responses'][0]['answers'][str(self.choice['id'])], '아주 좋아요')
+
+    def test_raw_responses_split_by_survey_version(self):
+        survey = self.make_survey()
+        first = self.deploy()
+        quiz.public_survey_submit(first['token'], quiz.PublicSurvey(
+            student_id=1, answers=self.answers()))
+        quiz_survey.add_survey_question(
+            survey['id'],
+            quiz_survey.SurveyQuestionPayload(type='choice', prompt='추가한 질문',
+                                              options=['예', '아니요']),
+            current_user=STAFF)
+        second = self.deploy()
+        added = self.conn.execute('SELECT MAX(id) FROM QuizSurveyQuestions').fetchone()[0]
+        quiz.public_survey_submit(second['token'], quiz.PublicSurvey(
+            student_id=1, answers=dict(self.answers(), **{str(added): 0})))
+        raw = quiz_survey.survey_raw_responses(self.conn, survey['id'])
+        self.assertEqual(raw['response_count'], 2)
+        self.assertEqual(sorted(item['version_no'] for item in raw['versions']), [1, 2])
+        self.assertEqual([len(item['questions']) for item in raw['versions']], [3, 4])
+        self.assertEqual([item['version_no'] for item in raw['responses']], [1, 2])
+        self.assertEqual(raw['responses'][1]['answers'][str(added)], '예')
+        self.assertEqual([item['deployment_id'] for item in raw['deployments']],
+                         [first['id'], second['id']])
 
     def test_survey_is_pinned_to_what_the_link_was_made_with(self):
         survey = self.make_survey()

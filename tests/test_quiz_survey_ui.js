@@ -141,6 +141,16 @@ test('읽기 전·후 비교 화면이 두 링크를 골라 보여 준다', () =
     assert.match(adminCss, /\.quiz-survey-compare-table \{/);
 });
 
+test('설문 원본 응답 CSV를 내려받는다', () => {
+    assert.match(template, /id="btn-quiz-survey-raw-csv"/);
+    assert.match(template, /id="btn-quiz-results-survey-raw-csv"/);
+    assert.match(admin, /function buildSurveyRawCsv\(data\)/);
+    assert.match(admin, /'응답번호', '설문버전', '링크번호', '링크', '이름', '익명',/);
+    assert.match(admin, /_원본응답\.csv/);
+    assert.match(admin, /\/api\/user\/surveys\/' \+ state\.surveyId \+ '\/responses'/);
+    assert.match(admin, /if \(rawCsv\) rawCsv\.classList\.toggle\('hidden', !\(data\.response_count \|\| 0\)\);/);
+});
+
 test('설문은 낼 때 고르고 기본값은 두지 않는다', () => {
     assert.match(template, /id="quiz-deploy-survey"/);
     assert.match(admin, /function renderDeploySurvey\(\)/);

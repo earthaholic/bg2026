@@ -2607,6 +2607,8 @@
         });
         var surveyCsv = el('btn-quiz-results-survey-csv');
         if (surveyCsv) surveyCsv.addEventListener('click', saveSurveyCsv);
+        var surveyRawCsv = el('btn-quiz-results-survey-raw-csv');
+        if (surveyRawCsv) surveyRawCsv.addEventListener('click', saveDeploymentSurveyRawCsv);
 
         /* 풀기 전 설문 */
         var surveyNew = el('btn-quiz-survey-new');
@@ -2629,6 +2631,8 @@
         if (surveyQuestionResults) surveyQuestionResults.addEventListener('click', function () {
             go('quiz-survey-results', { surveyResults: null });
         });
+        var surveyResultsRawCsv = el('btn-quiz-survey-raw-csv');
+        if (surveyResultsRawCsv) surveyResultsRawCsv.addEventListener('click', saveSurveyRawCsv);
         var surveyAdd = el('btn-quiz-survey-add');
         if (surveyAdd) surveyAdd.addEventListener('click', startNewSurveyQuestion);
         var surveyType = el('quiz-survey-field-type');
@@ -3125,9 +3129,11 @@
         var survey = data && data.survey;
         var meta = el('quiz-results-survey-meta');
         var csvButton = el('btn-quiz-results-survey-csv');
+        var rawCsvButton = el('btn-quiz-results-survey-raw-csv');
         if (!survey) {
             if (meta) meta.textContent = '';
             if (csvButton) csvButton.classList.add('hidden');
+            if (rawCsvButton) rawCsvButton.classList.add('hidden');
             body.appendChild(make('div', 'quiz-empty',
                 '이 문제지에는 풀기 전 설문이 없습니다. 문제지를 낸 뒤에는 붙일 수 없으니, 편집에서 설문을 붙이고 새로 내 주세요.'));
             return;
@@ -3139,6 +3145,7 @@
                 + (survey.version_no ? ' (' + survey.version_no + '차 버전 기준)' : '');
         }
         if (csvButton) csvButton.classList.remove('hidden');
+        if (rawCsvButton) rawCsvButton.classList.toggle('hidden', !(survey.response_count > 0));
         body.appendChild(surveyDistributionNode(survey.questions, survey.response_count));
 
         var tableCard = make('div', 'card table-card quiz-survey-matrix');
@@ -3342,6 +3349,92 @@
         if (notes.length) body.appendChild(make('p', 'quiz-foot-note', notes.join(' / ')));
     }
 
+    /* 설문 원본 응답 CSV: 한 줄이 응답 하나, 문항이 열이다.
+       문항이 바뀐 버전이 여럿이면 문항 열을 버전별로 나눈다. */
+    function surveyRawColumns(versions) {
+        var columns = [];
+        var manyVersions = (versions || []).length > 1;
+        (versions || []).forEach(function (version) {
+            (version.questions || []).forEach(function (question, index) {
+                columns.push({
+                    versionId: version.version_id,
+                    id: question.id,
+                    label: (manyVersions && version.version_no ? version.version_no + '차 ' : '')
+                        + (question.order_no || (index + 1)) + '. ' + (question.prompt || '')
+                });
+            });
+        });
+        return columns;
+    }
+
+    function buildSurveyRawCsv(data) {
+        var columns = surveyRawColumns(data.versions);
+        var rows = [['응답번호', '설문버전', '링크번호', '링크', '이름', '익명',
+            '시험일자', '제출시각', '풀기시간(초)'].concat(columns.map(function (column) {
+                return column.label;
+            }))];
+        (data.responses || []).forEach(function (response) {
+            var line = [response.id, response.version_no ? response.version_no + '차' : '',
+                response.deployment_id, response.deployment_name || '', response.name || '',
+                response.anonymous ? '예' : '아니요', response.exam_date || '',
+                response.submitted_at || '', response.duration_sec || 0];
+            columns.forEach(function (column) {
+                var text = '';
+                if (column.versionId === response.version_id) {
+                    text = (response.answers || {})[String(column.id)] || '';
+                }
+                line.push(text);
+            });
+            rows.push(line);
+        });
+        return rows.map(function (row) {
+            return row.map(csvCell).join(',');
+        }).join('\r\n');
+    }
+
+    function downloadCsvText(csv, filename) {
+        var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+        var link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(link.href);
+    }
+
+    /* 설문 하나의 누적 결과: 모든 링크의 원본 응답을 한 파일로 내려받는다. */
+    function saveSurveyRawCsv() {
+        if (!state.surveyId) return;
+        api('/api/user/surveys/' + state.surveyId + '/responses').then(function (data) {
+            if (!(data.responses || []).length) { notify('내려받을 응답이 없습니다.'); return; }
+            downloadCsvText(buildSurveyRawCsv(data), (data.title || 'survey') + '_원본응답.csv');
+            notify('원본 응답 ' + data.responses.length + '건을 CSV로 저장했습니다.');
+        }).catch(function (error) { notify(error.message); });
+    }
+
+    /* 문제지 결과의 설문 탭: 이 링크의 원본 응답만 내려받는다. */
+    function saveDeploymentSurveyRawCsv() {
+        var results = state.results;
+        var survey = results && results.survey;
+        if (!survey) { notify('저장할 설문 결과가 없습니다.'); return; }
+        var data = {
+            versions: [{ version_id: survey.version_id, version_no: survey.version_no,
+                questions: survey.questions || [] }],
+            responses: (survey.responses || []).map(function (response) {
+                return {
+                    id: response.id, version_id: survey.version_id,
+                    version_no: survey.version_no, deployment_id: results.id,
+                    deployment_name: results.class_name || '', name: response.name,
+                    anonymous: response.anonymous, exam_date: response.exam_date,
+                    submitted_at: response.submitted_at, duration_sec: response.duration_sec,
+                    answers: response.answer_texts || {}
+                };
+            })
+        };
+        if (!data.responses.length) { notify('내려받을 응답이 없습니다.'); return; }
+        downloadCsvText(buildSurveyRawCsv(data), (survey.title || 'survey') + '_원본응답.csv');
+        notify('원본 응답 ' + data.responses.length + '건을 CSV로 저장했습니다.');
+    }
+
     /* 설문 CSV: 행이 문항, 열이 응답자. 마지막 열에 응답 요약을 붙인다. */
     function saveSurveyCsv() {
         var survey = state.results && state.results.survey;
@@ -3391,6 +3484,8 @@
             el('quiz-survey-stat-responses').textContent = String(data.response_count || 0);
             el('quiz-survey-stat-deployments').textContent = String(data.deployment_count || 0);
             el('quiz-survey-stat-questions').textContent = String(data.question_count || 0);
+            var rawCsv = el('btn-quiz-survey-raw-csv');
+            if (rawCsv) rawCsv.classList.toggle('hidden', !(data.response_count || 0));
             var box = el('quiz-survey-results-body');
             box.innerHTML = '';
             if (!(data.versions || []).length) {

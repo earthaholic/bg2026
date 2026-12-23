@@ -663,6 +663,95 @@ def survey_results(conn, survey_id: int) -> Dict[str, Any]:
     }
 
 
+def _survey_version_bundle(conn, survey_id: int, version_id: int) -> Dict[str, Any]:
+    """응답에 적힌 설문 버전의 문항. 버전이 없으면 지금 문항으로 대신한다."""
+    version = None
+    if version_id:
+        version = conn.execute(
+            'SELECT * FROM QuizSurveyVersions WHERE id = ?', (version_id,)).fetchone()
+    questions = _loads(version['QuestionsJson'], []) if version else []
+    if not questions:
+        questions = survey_questions(conn, survey_id)
+    clean = []
+    for index, question in enumerate(questions):
+        question_type = question.get('type') or ''
+        clean.append({
+            'id': question.get('id'),
+            'order_no': question.get('order_no') or (index + 1),
+            'type': question_type,
+            'type_label': question.get('type_label') or TYPE_LABELS.get(question_type, question_type),
+            'prompt': question.get('prompt') or '',
+            'is_required': bool(question.get('is_required')),
+            'options': list(question.get('options') or []),
+        })
+    return {
+        'version_id': version_id,
+        'version_no': version['VersionNo'] if version else 0,
+        'created_at': version['CreatedAt'] if version else '',
+        'questions': clean,
+    }
+
+
+def _survey_deployment_brief(conn, deployment_id: int) -> Dict[str, Any]:
+    """원본 응답 CSV에 붙일 링크(배포) 정보."""
+    row = conn.execute('SELECT * FROM QuizDeployments WHERE id = ?', (deployment_id,)).fetchone()
+    if not row:
+        return {'deployment_id': deployment_id, 'class_name': '', 'created_at': '', 'mode': ''}
+    mode = _field(row, 'Mode', '') or ''
+    if mode not in ('class', 'students', 'preview', 'open'):
+        mode = 'class' if _as_int(_field(row, 'ClassId', 0)) > 0 else 'preview'
+    return {
+        'deployment_id': deployment_id,
+        'class_name': _field(row, 'ClassName', '') or '',
+        'created_at': _field(row, 'CreatedAt', '') or '',
+        'mode': mode,
+    }
+
+
+def survey_raw_responses(conn, survey_id: int) -> Dict[str, Any]:
+    """설문 원본 응답. 응답 하나가 한 줄이 되도록 모든 문항 답을 글자로 풀어 준다."""
+    meta = survey_meta(conn, survey_id)
+    rows = conn.execute(
+        'SELECT * FROM QuizSurveyResponses WHERE SurveyId = ? ORDER BY SubmittedAt, id',
+        (survey_id,),
+    ).fetchall()
+    bundles: Dict[int, Dict[str, Any]] = {}
+    deployments: Dict[int, Dict[str, Any]] = {}
+    responses = []
+    for row in rows:
+        version_id = _as_int(row['SurveyVersionId'])
+        if version_id not in bundles:
+            bundles[version_id] = _survey_version_bundle(conn, survey_id, version_id)
+        deployment_id = _as_int(row['DeploymentId'])
+        if deployment_id not in deployments:
+            deployments[deployment_id] = _survey_deployment_brief(conn, deployment_id)
+        bundle = bundles[version_id]
+        answers = _loads(row['AnswersJson'], {})
+        responses.append({
+            'id': row['id'],
+            'version_id': version_id,
+            'version_no': bundle['version_no'],
+            'deployment_id': deployment_id,
+            'deployment_name': deployments[deployment_id]['class_name'],
+            'name': row['StudentName'] or '이름 없음',
+            'anonymous': bool(row['IsAnonymous']),
+            'exam_date': row['ExamDate'] or '',
+            'submitted_at': row['SubmittedAt'] or '',
+            'duration_sec': row['DurationSec'] or 0,
+            'answers': {str(question['id']): _answer_text(question, answers.get(str(question['id'])))
+                        for question in bundle['questions']},
+        })
+    return {
+        'survey_id': meta['id'],
+        'title': meta['title'],
+        'response_count': len(responses),
+        'versions': sorted(bundles.values(),
+                           key=lambda item: (item['version_no'] or 0, item['version_id'])),
+        'deployments': list(deployments.values()),
+        'responses': responses,
+    }
+
+
 def save_draft_survey(conn, draft: Dict[str, Any], current_user: Dict[str, Any],
                       fallback_title: str = '') -> int:
     """초안에 적힌 설문을 새 설문으로 만든다. 문제지에 붙이는 일은 부르는 쪽이 한다."""
@@ -1060,6 +1149,16 @@ def move_survey_question(survey_id: int, question_id: int, payload: SurveyMoveRe
                             current_user['username'], current_user.get('role', ''), connection=conn)
             conn.commit()
         return {'ok': True, 'questions': survey_questions(conn, survey_id)}
+    finally:
+        conn.close()
+
+
+@router.get('/surveys/{survey_id}/responses')
+def get_survey_responses(survey_id: int, current_user: Dict[str, Any] = Depends(get_current_user)):
+    conn = get_db_connection()
+    try:
+        require_survey(conn, survey_id)
+        return survey_raw_responses(conn, survey_id)
     finally:
         conn.close()
 

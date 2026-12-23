@@ -871,6 +871,29 @@
     "encoding": "none"
   },
   {
+    "name": "read_get_survey_responses",
+    "method": "GET",
+    "path": "/api/user/surveys/{survey_id}/responses",
+    "description": "조회 전용: /api/user/surveys/{survey_id}/responses. 기존 로그인 계정 권한과 조회 범위를 적용합니다. ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "integer",
+          "title": "Survey Id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ]
+    },
+    "locations": {
+      "survey_id": "path"
+    },
+    "encoding": "none"
+  },
+  {
     "name": "read_get_survey_results",
     "method": "GET",
     "path": "/api/user/surveys/{survey_id}/results",
