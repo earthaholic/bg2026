@@ -148,7 +148,13 @@ test('설문 원본 응답 CSV를 내려받는다', () => {
     assert.match(admin, /'응답번호', '설문버전', '링크번호', '링크', '이름', '익명',/);
     assert.match(admin, /_원본응답\.csv/);
     assert.match(admin, /\/api\/user\/surveys\/' \+ state\.surveyId \+ '\/responses'/);
-    assert.match(admin, /if \(rawCsv\) rawCsv\.classList\.toggle\('hidden', !\(data\.response_count \|\| 0\)\);/);
+    assert.match(admin, /if \(versionBar\) versionBar\.classList\.toggle\('hidden', !\(data\.response_count \|\| 0\)\);/);
+    // 원본 응답 CSV는 지금 보는 버전 탭 옆에 두고 설문 색으로 구분한다.
+    assert.match(template, /id="quiz-survey-version-bar"/);
+    assert.match(template, /id="quiz-survey-version-tabs"/);
+    assert.match(template, /id="btn-quiz-survey-raw-csv" class="btn btn-sm quiz-survey-csv"/);
+    assert.match(adminCss, /\.quiz-survey-csv \{ color: var\(--warning\);/);
+    assert.match(adminCss, /\.quiz-survey-version-bar \.quiz-survey-csv \{ margin-left: auto; \}/);
     // 누적 결과 CSV는 지금 고른 버전만 담고, 버전이 여럿이면 파일 이름에 차수를 붙인다.
     assert.match(admin, /function surveyVersionData\(data, versionId\)/);
     assert.match(admin, /var scoped = surveyVersionData\(data, chosen \? chosen\.version_id : 0\);/);
@@ -157,10 +163,10 @@ test('설문 원본 응답 CSV를 내려받는다', () => {
 
 test('설문 결과는 버전별로 길게 쌓지 않고 탭으로 골라 본다', () => {
     assert.match(admin, /function chooseSurveyVersion\(versions\)/);
-    assert.match(admin, /function surveyVersionTabs\(versions, chosen\)/);
+    assert.match(admin, /function renderSurveyVersionTabs\(versions, chosen\)/);
     assert.match(admin, /function renderSurveyVersionBlock\(\)/);
     assert.match(admin, /state\.surveyVersionId = 0;/);
-    assert.match(admin, /if \(versions\.length > 1\) box\.appendChild\(surveyVersionTabs\(versions, chosen\)\);/);
+    assert.match(admin, /renderSurveyVersionTabs\(versions, chosen\);\n/);
     assert.match(admin, /state\.surveyVersionId = version\.version_id;/);
     assert.match(adminCss, /\.quiz-survey-version-switch \{/);
 });

@@ -3508,8 +3508,8 @@
             el('quiz-survey-stat-responses').textContent = String(data.response_count || 0);
             el('quiz-survey-stat-deployments').textContent = String(data.deployment_count || 0);
             el('quiz-survey-stat-questions').textContent = String(data.question_count || 0);
-            var rawCsv = el('btn-quiz-survey-raw-csv');
-            if (rawCsv) rawCsv.classList.toggle('hidden', !(data.response_count || 0));
+            var versionBar = el('quiz-survey-version-bar');
+            if (versionBar) versionBar.classList.toggle('hidden', !(data.response_count || 0));
             renderSurveyVersionBlock();
             loadSurveyComparison();
         }).catch(function (error) { notify(error.message); });
@@ -3527,10 +3527,13 @@
         return chosen;
     }
 
-    function surveyVersionTabs(versions, chosen) {
-        var tabs = make('div', 'quiz-view-switch quiz-survey-version-switch');
-        tabs.setAttribute('role', 'tablist');
-        versions.forEach(function (version) {
+    function renderSurveyVersionTabs(versions, chosen) {
+        var tabs = el('quiz-survey-version-tabs');
+        if (!tabs) return;
+        tabs.innerHTML = '';
+        tabs.classList.toggle('hidden', (versions || []).length < 2);
+        (versions || []).forEach(function (version) {
+            if ((versions || []).length < 2) return;
             var button = make('button', 'quiz-view-btn',
                 (version.version_no ? version.version_no + '차 버전' : '문항 정보 없음')
                 + ' · 응답 ' + version.response_count + '건');
@@ -3545,7 +3548,6 @@
             });
             tabs.appendChild(button);
         });
-        return tabs;
     }
 
     function renderSurveyVersionBlock() {
@@ -3560,7 +3562,7 @@
             return;
         }
         var chosen = chooseSurveyVersion(versions);
-        if (versions.length > 1) box.appendChild(surveyVersionTabs(versions, chosen));
+        renderSurveyVersionTabs(versions, chosen);
         var block = make('div', 'quiz-survey-version');
         var head = make('div', 'quiz-survey-version-head');
         head.appendChild(make('b', null, chosen.version_no ? chosen.version_no + '차 버전' : '문항 정보 없음'));
