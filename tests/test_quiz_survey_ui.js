@@ -149,6 +149,10 @@ test('설문 원본 응답 CSV를 내려받는다', () => {
     assert.match(admin, /_원본응답\.csv/);
     assert.match(admin, /\/api\/user\/surveys\/' \+ state\.surveyId \+ '\/responses'/);
     assert.match(admin, /if \(rawCsv\) rawCsv\.classList\.toggle\('hidden', !\(data\.response_count \|\| 0\)\);/);
+    // 누적 결과 CSV는 지금 고른 버전만 담고, 버전이 여럿이면 파일 이름에 차수를 붙인다.
+    assert.match(admin, /function surveyVersionData\(data, versionId\)/);
+    assert.match(admin, /var scoped = surveyVersionData\(data, chosen \? chosen\.version_id : 0\);/);
+    assert.match(admin, /'\_' \+ chosen\.version_no \+ '차'/);
 });
 
 test('설문 결과는 버전별로 길게 쌓지 않고 탭으로 골라 본다', () => {

@@ -3402,13 +3402,35 @@
         URL.revokeObjectURL(link.href);
     }
 
-    /* 설문 하나의 누적 결과: 모든 링크의 원본 응답을 한 파일로 내려받는다. */
+    /* 지금 보고 있는 버전의 응답만 원본 CSV로 묶는다. */
+    function surveyVersionData(data, versionId) {
+        var versions = data.versions || [];
+        var chosen = null;
+        versions.forEach(function (version) {
+            if (version.version_id === versionId) chosen = version;
+        });
+        if (!chosen) chosen = versions[versions.length - 1] || null;
+        if (!chosen) return { title: data.title, versions: [], responses: [] };
+        return {
+            title: data.title,
+            versions: [chosen],
+            responses: (data.responses || []).filter(function (response) {
+                return response.version_id === chosen.version_id;
+            })
+        };
+    }
+
+    /* 설문 하나의 누적 결과: 지금 보는 버전의 원본 응답을 내려받는다. */
     function saveSurveyRawCsv() {
         if (!state.surveyId) return;
         api('/api/user/surveys/' + state.surveyId + '/responses').then(function (data) {
-            if (!(data.responses || []).length) { notify('내려받을 응답이 없습니다.'); return; }
-            downloadCsvText(buildSurveyRawCsv(data), (data.title || 'survey') + '_원본응답.csv');
-            notify('원본 응답 ' + data.responses.length + '건을 CSV로 저장했습니다.');
+            var chosen = chooseSurveyVersion(data.versions || []);
+            var scoped = surveyVersionData(data, chosen ? chosen.version_id : 0);
+            if (!scoped.responses.length) { notify('내려받을 응답이 없습니다.'); return; }
+            var suffix = ((data.versions || []).length > 1 && chosen.version_no)
+                ? '_' + chosen.version_no + '차' : '';
+            downloadCsvText(buildSurveyRawCsv(scoped), (data.title || 'survey') + suffix + '_원본응답.csv');
+            notify('원본 응답 ' + scoped.responses.length + '건을 CSV로 저장했습니다.');
         }).catch(function (error) { notify(error.message); });
     }
 

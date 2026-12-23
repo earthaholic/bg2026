@@ -67,6 +67,34 @@ test('익명 응답과 따옴표·줄바꿈 답도 그대로 CSV가 된다', () 
     assert.match(rows[1], /"제목이 ""궁금""해요\n다음 줄"$/);
 });
 
+test('원본 응답 CSV는 지금 고른 버전의 응답만 담는다', () => {
+    const data = {
+        title: '읽기 전 마음',
+        versions: [
+            { version_id: 5, version_no: 1, questions: [{ id: 11, order_no: 1, prompt: '읽고 싶은 마음' }] },
+            { version_id: 9, version_no: 2, questions: [
+                { id: 11, order_no: 1, prompt: '읽고 싶은 마음' },
+                { id: 15, order_no: 2, prompt: '추가 질문' }
+            ] }
+        ],
+        responses: [
+            { id: 1, version_id: 5, version_no: 1, deployment_id: 3, deployment_name: 'A',
+              name: '가 학생', anonymous: false, exam_date: '', submitted_at: '', duration_sec: 0,
+              answers: { '11': '아주 좋아요' } },
+            { id: 2, version_id: 9, version_no: 2, deployment_id: 4, deployment_name: 'B',
+              name: '나 학생', anonymous: false, exam_date: '', submitted_at: '', duration_sec: 0,
+              answers: { '11': '그냥 그래요', '15': '네' } }
+        ]
+    };
+    const first = context.surveyVersionData(data, 5);
+    assert.strictEqual(first.versions.length, 1);
+    assert.strictEqual(first.versions[0].version_id, 5);
+    assert.deepStrictEqual(first.responses.map(response => response.id), [1]);
+    const fallback = context.surveyVersionData(data, 999);
+    assert.strictEqual(fallback.versions[0].version_id, 9);
+    assert.deepStrictEqual(fallback.responses.map(response => response.id), [2]);
+});
+
 test('문항이 바뀐 버전이 여럿이면 문항 열을 버전별로 나눈다', () => {
     const csv = context.buildSurveyRawCsv({
         versions: [
