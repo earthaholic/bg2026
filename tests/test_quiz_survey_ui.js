@@ -151,6 +151,16 @@ test('설문 원본 응답 CSV를 내려받는다', () => {
     assert.match(admin, /if \(rawCsv\) rawCsv\.classList\.toggle\('hidden', !\(data\.response_count \|\| 0\)\);/);
 });
 
+test('설문 결과는 버전별로 길게 쌓지 않고 탭으로 골라 본다', () => {
+    assert.match(admin, /function chooseSurveyVersion\(versions\)/);
+    assert.match(admin, /function surveyVersionTabs\(versions, chosen\)/);
+    assert.match(admin, /function renderSurveyVersionBlock\(\)/);
+    assert.match(admin, /state\.surveyVersionId = 0;/);
+    assert.match(admin, /if \(versions\.length > 1\) box\.appendChild\(surveyVersionTabs\(versions, chosen\)\);/);
+    assert.match(admin, /state\.surveyVersionId = version\.version_id;/);
+    assert.match(adminCss, /\.quiz-survey-version-switch \{/);
+});
+
 test('설문은 낼 때 고르고 기본값은 두지 않는다', () => {
     assert.match(template, /id="quiz-deploy-survey"/);
     assert.match(admin, /function renderDeploySurvey\(\)/);

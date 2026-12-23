@@ -32,6 +32,7 @@
         surveyQuestionId: null,
         surveyDraft: null,
         surveyResults: null,
+        surveyVersionId: 0,
         anonymous: { items: [], total: 0, page: 1, limit: 30, selected: [] }
     };
 
@@ -3477,6 +3478,7 @@
         if (!state.surveyId) { go('quiz-survey'); return; }
         api('/api/user/surveys/' + state.surveyId + '/results').then(function (data) {
             state.surveyResults = data;
+            state.surveyVersionId = 0;
             el('quiz-survey-results-title').textContent = data.title || '설문 결과';
             el('quiz-survey-results-sub').textContent = '응답 ' + (data.response_count || 0) + '건 · 문항 '
                 + (data.question_count || 0) + '개'
@@ -3486,25 +3488,65 @@
             el('quiz-survey-stat-questions').textContent = String(data.question_count || 0);
             var rawCsv = el('btn-quiz-survey-raw-csv');
             if (rawCsv) rawCsv.classList.toggle('hidden', !(data.response_count || 0));
-            var box = el('quiz-survey-results-body');
-            box.innerHTML = '';
-            if (!(data.versions || []).length) {
-                box.appendChild(make('div', 'quiz-empty',
-                    '아직 낸 응답이 없습니다. 문제지에 이 설문을 붙여 내면 학생이 설문을 먼저 하고 문제를 풉니다.'));
-                return;
-            }
-            data.versions.forEach(function (version) {
-                var block = make('div', 'quiz-survey-version');
-                var head = make('div', 'quiz-survey-version-head');
-                head.appendChild(make('b', null, version.version_no ? version.version_no + '차 버전' : '문항 정보 없음'));
-                head.appendChild(make('span', 'text-muted', '응답 ' + version.response_count + '건'
-                    + (version.created_at ? ' · ' + formatDateTime(version.created_at) : '')));
-                block.appendChild(head);
-                block.appendChild(surveyDistributionNode(version.questions, version.response_count));
-                box.appendChild(block);
-            });
+            renderSurveyVersionBlock();
             loadSurveyComparison();
         }).catch(function (error) { notify(error.message); });
+    }
+
+    /* 문항이 바뀐 버전이 여럿이어도 길게 쌓지 않고, 버전 탭으로 골라 한 버전씩 본다. */
+    function chooseSurveyVersion(versions) {
+        var chosen = null;
+        (versions || []).forEach(function (version) {
+            if (version.version_id === state.surveyVersionId) chosen = version;
+        });
+        if (chosen) return chosen;
+        chosen = (versions || [])[versions.length - 1] || null;
+        state.surveyVersionId = chosen ? chosen.version_id : 0;
+        return chosen;
+    }
+
+    function surveyVersionTabs(versions, chosen) {
+        var tabs = make('div', 'quiz-view-switch quiz-survey-version-switch');
+        tabs.setAttribute('role', 'tablist');
+        versions.forEach(function (version) {
+            var button = make('button', 'quiz-view-btn',
+                (version.version_no ? version.version_no + '차 버전' : '문항 정보 없음')
+                + ' · 응답 ' + version.response_count + '건');
+            button.type = 'button';
+            button.setAttribute('role', 'tab');
+            button.setAttribute('aria-selected', version.version_id === chosen.version_id ? 'true' : 'false');
+            button.classList.toggle('active', version.version_id === chosen.version_id);
+            button.addEventListener('click', function () {
+                if (state.surveyVersionId === version.version_id) return;
+                state.surveyVersionId = version.version_id;
+                renderSurveyVersionBlock();
+            });
+            tabs.appendChild(button);
+        });
+        return tabs;
+    }
+
+    function renderSurveyVersionBlock() {
+        var data = state.surveyResults;
+        var box = el('quiz-survey-results-body');
+        if (!data || !box) return;
+        box.innerHTML = '';
+        var versions = data.versions || [];
+        if (!versions.length) {
+            box.appendChild(make('div', 'quiz-empty',
+                '아직 낸 응답이 없습니다. 문제지에 이 설문을 붙여 내면 학생이 설문을 먼저 하고 문제를 풉니다.'));
+            return;
+        }
+        var chosen = chooseSurveyVersion(versions);
+        if (versions.length > 1) box.appendChild(surveyVersionTabs(versions, chosen));
+        var block = make('div', 'quiz-survey-version');
+        var head = make('div', 'quiz-survey-version-head');
+        head.appendChild(make('b', null, chosen.version_no ? chosen.version_no + '차 버전' : '문항 정보 없음'));
+        head.appendChild(make('span', 'text-muted', '응답 ' + chosen.response_count + '건'
+            + (chosen.created_at ? ' · ' + formatDateTime(chosen.created_at) : '')));
+        block.appendChild(head);
+        block.appendChild(surveyDistributionNode(chosen.questions, chosen.response_count));
+        box.appendChild(block);
     }
 
     /* 역할을 먼저 확인해야 편집·삭제 버튼을 올바르게 그린다.
